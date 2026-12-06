@@ -7,10 +7,10 @@ import {
   DOOR_COLORS, isSwingLike, PARTY, FOG_TOOL,
   seedOf, flashOrigin, hexToVec3, SKSL_LIGHT, segUniforms, tokUniforms, NTOK, NTP, NSEG, ANIM_CODE,
   AIM_LIVE, blockedMoveC, GROUPS_KEY, CTRL_KEY, normCtrl, normGroup, srcLit, blinkState, doorGroup, toggleGroup, isMine, fixCtrlImage,
-} from "./shared.js?v=300";
-import { setupTools, setupMenus, resetTools } from "./tools.js?v=300";
-import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=300";
-import { SKSL_WORLD, worldUniforms, NSW, NOCC, NL, NVX } from "./world.js?v=300";
+} from "./shared.js?v=301";
+import { setupTools, setupMenus, resetTools } from "./tools.js?v=301";
+import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=301";
+import { SKSL_WORLD, worldUniforms, NSW, NOCC, NL, NVX } from "./world.js?v=301";
 
 // ======================================================================
 // Estado local. A névoa é a do próprio Owlbear. A extensão cria, só neste computador:
@@ -117,7 +117,7 @@ function setPose(id, pos, rel) {
 function remoteAim(id, rel) {
   liveAim.set(id, { rel, t: performance.now() });
   const it = tokens.find((t) => t.id === id);
-  if (settings.engine !== "classic") { request(); return; }   // 3.0: o efeito único é redesenhado
+  if (settings.engine !== "classic" && !worldBad) { request(); return; }   // 3.0: o efeito único é redesenhado
   if (it) fastPose(id, it.position, (it.rotation || 0) + rel);
 }
 let aimSent = 0, aimPending = null, aimTimer = null;
@@ -649,7 +649,18 @@ function classicFx(lights, geo, cut, block, wanted) {
 // O efeito fica preso ao personagem principal (âncora) e o Owlbear passa a posição e o giro dele ao vivo,
 // então visão e lanterna dele andam junto, em tempo real, até arrastando com a ferramenta Mover.
 // ======================================================================
-const WORLD_CELLS = 1000;   // lado do efeito, em células (cobre o mapa inteiro em volta da âncora)
+const WORLD_CELLS = 400;    // lado do efeito, em células (cobre o mapa inteiro em volta da âncora)
+// Trava de segurança: se o navegador fechar logo depois de criar o efeito (placa de vídeo não aguentou),
+// na próxima vez ESTE computador não cria mais o efeito nesta versão (volta ao motor clássico só aqui).
+const VER = new URL(import.meta.url).searchParams.get("v") || "?";
+const CRASH_KEY = `${ID}/world-crash`;
+const worldBad = (() => { try { return localStorage.getItem(CRASH_KEY) === VER; } catch { return false; } })();
+let crashTimer = null, crashWarned = false;
+function armCrashGuard() {
+  try { localStorage.setItem(CRASH_KEY, VER); } catch {}
+  clearTimeout(crashTimer);
+  crashTimer = setTimeout(() => { try { localStorage.removeItem(CRASH_KEY); } catch {} }, 15000);
+}
 const brighten = (c) => { const m = Math.max(c.x, c.y, c.z, 0.05); return [c.x / m, c.y / m, c.z / m]; };
 // junta as listas de paredes (cada uma já ordenada por importância), uma de cada vez, até o limite do shader
 function mergeSegs(pools, max) {
@@ -763,6 +774,7 @@ function worldFx(lights, block, wanted) {
     type: att ? `world:${att}` : explore && A && explore.id === A.it.id ? "world-x" : "world",
     sval, val: JSON.stringify([R(pos.x), R(pos.y), R(face)]) + sval,
     build: () => {
+      armCrashGuard();
       const b = buildEffect().id(id).effectType("STANDALONE").width(H).height(H).position(pos).rotation(face)
         .sksl(SKSL_WORLD).uniforms(uni).layer("POST_PROCESS");
       if (att) b.attachedTo(att).disableAttachmentBehavior(["SCALE", "COPY", "VISIBLE"]);
@@ -779,7 +791,11 @@ async function render() {
   const lights = collectLights();
   const wanted = new Map();   // id -> { type, val, build(), patch(d) }
 
-  if (settings.engine === "classic") classicFx(lights, geo, cut, block, wanted);
+  if (worldBad && settings.engine !== "classic" && !crashWarned) {
+    crashWarned = true;
+    OBR.notification.show("Névoa & Portas: o efeito de névoa 3.0 travou este navegador da última vez. Neste computador ficou desligado (motor clássico).", "WARNING").catch(() => {});
+  }
+  if (settings.engine === "classic" || worldBad) classicFx(lights, geo, cut, block, wanted);
   else worldFx(lights, block, wanted);
 
   // --- portas (folha que gira / desliza / some) ---

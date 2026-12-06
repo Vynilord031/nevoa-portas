@@ -1,5 +1,10 @@
 # Névoa & Portas v3.0
 
+## Correção da v3.0.1 (Chrome travando)
+- **Shader bem menor:** a checagem de paredes aparecia 9 vezes no programa da placa de vídeo (uma por personagem e por luz) e o Chrome travava e fechava. Agora é um laço, com a checagem uma vez só. O resultado na tela é o mesmo.
+- **Trava de segurança:** se o navegador fechar logo depois de ligar o efeito, na próxima vez aquele computador avisa e usa o motor clássico nesta versão (não fica travando sem parar).
+- Efeito menor (400 células de lado em vez de 1000).
+
 ## Novidades da v3.0 (névoa de guerra própria)
 - **Névoa e luz próprias, num efeito só:** a extensão não usa mais as luzes e paredes nativas do Owlbear. Um único shader (arquivo novo `world.js`) desenha, em cada computador, a névoa (o que os personagens do jogador não enxergam), o escuro e as luzes coloridas com sombra das paredes, portas fechadas e tokens.
 - **Sem travadas:** o efeito fica preso ao personagem principal; o Owlbear passa a posição e o giro dele direto ao shader, então visão e lanterna andam junto em tempo real (arrastando com Mover ou no Modo Exploração).

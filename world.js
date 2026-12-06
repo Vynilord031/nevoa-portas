@@ -31,11 +31,13 @@ const occPt = (i, j) => { const f = (n) => `o${i}_${Math.floor(n / 3)}.${comp[n 
 const occCalls = Array.from({ length: NOCC }, (_, i) =>
   `  if (v > 0.5 && nocc > ${i}.5) { v *= tokVis(A, B, ${Array.from({ length: 8 }, (_, j) => occPt(i, j)).join(", ")}); }`).join("\n");
 const lightDecl = Array.from({ length: NL }, (_, i) => ["a", "b", "c", "d"].map((k) => `uniform float3 l${i}${k};`).join("\n")).join("\n");
-const lightCalls = Array.from({ length: NL }, (_, i) =>
-  `  if (nl > ${i}.5) { L += lightAt(W, Vc, rd, fwd, l${i}a, l${i}b, l${i}c, l${i}d); }`).join("\n");
 const vxDecl = Array.from({ length: NVX }, (_, i) => `uniform float3 v${i}a;\nuniform float3 v${i}b;`).join("\n");
-const vxCalls = Array.from({ length: NVX }, (_, i) =>
-  `    if (nvx > ${i}.5) { float2 Vp = v${i}a.xy; float s = seeV(Vp, v${i}b.x, v${i}a.z, v${i}b.z, W); see = max(see, s); dv = max(dv, s * dark1(length(W - Vp), v${i}b.y)); }`).join("\n");
+// escolhe a luz i (sem vetores de uniforms no Owlbear: uma cadeia de ?: barata)
+const pickL = (k) => Array.from({ length: NL }, (_, i) => i).reverse().reduce((acc, i) => (acc ? `(i == ${i} ? l${i}${k} : ${acc})` : `l${i}${k}`), "");
+const pickV = (k) => Array.from({ length: NVX }, (_, i) => i).reverse().reduce((acc, i) => (acc ? `(j == ${i} ? v${i}${k} : ${acc})` : `v${i}${k}`), "");
+// UM laço: cada volta é um personagem (visão) ou uma luz; a linha de visão (paredes) aparece UMA vez só no
+// programa. Antes ela era copiada 9 vezes e o programa ficava enorme (travava a placa de vídeo).
+const NQ = 1 + NVX + NL;
 
 export const SKSL_WORLD = `
 uniform shader scene;
@@ -107,42 +109,12 @@ ${occCalls}
 }
 // enxergar no escuro: 1 perto, some até o raio
 float dark1(float d, float r) { return r > 0.0 ? 1.0 - smoothstep(r * 0.7, r, d) : 0.0; }
-// personagem em V olhando para "fwd" (rad), cone de meia abertura "half" (0 = em volta toda), raio próprio rt
-float seeV(float2 V, float fwd, float hlf, float rt, float2 W) {
-  float2 D = W - V;
-  if (length(D) < rt) return 1.0;
-  float c = 1.0;
-  if (hlf > 0.0 && hlf < 3.1) {
-    float ang = atan(D.y, D.x) - fwd;
-    ang = atan(sin(ang), cos(ang));
-    c = 1.0 - smoothstep(hlf - 0.07, hlf, abs(ang));
-    if (c <= 0.0) return 0.0;
-  }
-  return c * los(V, W);
-}
-// luz: a = (x, y, raio) · b = cor · c = (meia abertura do cone, direção, intensidade) · d = (animação, semente, velocidade)
-// intensidade negativa = luz que anda com a âncora: a.xy é o deslocamento no referencial dela e a direção é relativa.
-float3 lightAt(float2 W, float2 Vc, float rd, float fwd, float3 a, float3 b, float3 c, float3 d) {
-  float2 Lp = a.xy;
-  float dir = c.y;
-  if (c.z < 0.0) {
-    float cs = cos(rd), sn = sin(rd);
-    Lp = Vc + float2(a.x * cs - a.y * sn, a.x * sn + a.y * cs);
-    dir = fwd + c.y;
-  }
-  float2 D = W - Lp;
-  float dd = length(D) / a.z;
-  if (dd >= 1.0) return float3(0.0);
-  float cone = 1.0;
-  if (c.x > 0.0 && c.x < 3.1) {
-    float ang = atan(D.y, D.x) - dir;
-    ang = atan(sin(ang), cos(ang));
-    cone = 1.0 - smoothstep(c.x * 0.75, c.x, abs(ang));
-    if (cone <= 0.0) return float3(0.0);
-  }
-  float f = pow(1.0 - dd, 1.6) * cone * abs(c.z) * lightK(d.x, d.z, d.y);
-  if (f <= 0.003) return float3(0.0);
-  return b * f * los(Lp, W);
+// abertura do cone: 1 dentro, 0 fora (hlf = meia abertura; 0 ou >= 3.1 = em volta toda)
+float coneF(float2 D, float dir, float hlf, float soft) {
+  if (hlf <= 0.0 || hlf >= 3.1) return 1.0;
+  float ang = atan(D.y, D.x) - dir;
+  ang = atan(sin(ang), cos(ang));
+  return 1.0 - smoothstep(hlf - soft, hlf, abs(ang));
 }
 
 half4 main(float2 coord) {
@@ -154,21 +126,64 @@ half4 main(float2 coord) {
   float fwd = rd - 1.5707963 + cfg2.y;
   half4 sc = scene.eval((float3(coord, 1.0) * modelView).xy);
   float mode = cfg.x, dark = cfg.y, amb = cfg.z;
-  float see = 1.0, dv = 0.0;
-  if (mode > 0.5) {
-    see = 0.0;
-    if (cfg2.x > 0.5) {
-      // âncora = personagem principal; olhos fechados (p1.x): só o próprio token
-      float s = p1.x > 0.5 ? (length(W - Vc) < p0.z ? 1.0 : 0.0) : seeV(Vc, fwd, p0.x, p0.z, W);
-      see = s;
-      if (p1.x < 0.5) dv = s * dark1(length(W - Vc), p0.y);
-    }
-${vxCalls}
-  }
-  float3 fog = fogC;
-  if (see <= 0.0) return half4(half3(fog), 1.0);
+  float see = mode > 0.5 ? 0.0 : 1.0;
+  float dv = 0.0;
   float3 L = float3(0.0);
-${lightCalls}
+  float3 fog = fogC;
+  for (int k = 0; k < ${NQ}; k++) {
+    // ---- escolhe a fonte desta volta: S (de onde se olha) e o peso "pre" antes das paredes
+    float2 S = float2(0.0);
+    float pre = 0.0;
+    float rv = 0.0;
+    float dl = 0.0;
+    float isL = 0.0;
+    float3 col = float3(0.0);
+    if (k < ${1 + NVX}) {
+      if (mode < 0.5) { continue; }
+      float hlf = 0.0; float rt = 0.0; float f = 0.0;
+      if (k == 0) {
+        if (cfg2.x < 0.5) { continue; }
+        S = Vc; f = fwd; hlf = p0.x; rt = p0.z; rv = p0.y;
+        // olhos fechados: só o próprio token
+        if (p1.x > 0.5) { if (length(W - Vc) < rt) { see = 1.0; } continue; }
+      } else {
+        int j = k - 1;
+        if (float(j) > nvx - 0.5) { continue; }
+        float3 va = ${pickV("a")};
+        float3 vb = ${pickV("b")};
+        S = va.xy; f = vb.x; hlf = va.z; rt = vb.z; rv = vb.y;
+      }
+      dl = length(W - S);
+      if (dl < rt) { see = 1.0; dv = max(dv, dark1(dl, rv)); continue; }
+      if (see >= 1.0 && dv >= dark1(dl, rv)) { continue; }   // já visto: não precisa testar as paredes de novo
+      pre = coneF(W - S, f, hlf, 0.07);
+    } else {
+      // luzes: só onde algum personagem enxerga
+      if (see <= 0.0) { break; }
+      int i = k - ${1 + NVX};
+      if (float(i) > nl - 0.5) { break; }
+      float3 a = ${pickL("a")};
+      float3 b = ${pickL("b")};
+      float3 c = ${pickL("c")};
+      float3 d = ${pickL("d")};
+      S = a.xy;
+      float dir = c.y;
+      // intensidade negativa = luz que anda com a âncora (a.xy no referencial dela, direção relativa)
+      if (c.z < 0.0) { S = Vc + float2(a.x * cs - a.y * sn, a.x * sn + a.y * cs); dir = fwd + c.y; }
+      float2 D = W - S;
+      float dd = length(D) / a.z;
+      if (dd >= 1.0) { continue; }
+      float f2 = pow(1.0 - dd, 1.6) * coneF(D, dir, c.x, c.x * 0.25) * abs(c.z) * lightK(d.x, d.z, d.y);
+      if (f2 <= 0.003) { continue; }
+      pre = 1.0; isL = 1.0; col = b * f2;
+    }
+    if (pre <= 0.0) { continue; }
+    // ---- paredes, portas e tokens entre a fonte e este ponto (única cópia no programa)
+    float v = los(S, W);
+    if (isL > 0.5) { L += col * v; }
+    else { float s = pre * v; see = max(see, s); dv = max(dv, s * dark1(dl, rv)); }
+  }
+  if (see <= 0.0) { return half4(half3(fog), 1.0); }
   float3 base = float3(sc.rgb);
   float3 col;
   if (dark > 0.5) {
