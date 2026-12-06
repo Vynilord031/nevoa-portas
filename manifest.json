@@ -1,6 +1,6 @@
 {
   "name": "Névoa & Portas",
-  "version": "2.9.4",
+  "version": "2.9.5",
   "manifest_version": 1,
   "description": "Névoa de guerra própria com paredes, portas animadas (trancáveis), luz de personagem e lanterna.",
   "author": "vynilord031",
@@ -8,9 +8,9 @@
   "action": {
     "title": "Névoa & Portas",
     "icon": "https://vynilord031.github.io/nevoa-portas/icon.svg",
-    "popover": "https://vynilord031.github.io/nevoa-portas/popover.html?v=294",
+    "popover": "https://vynilord031.github.io/nevoa-portas/popover.html?v=295",
     "width": 380,
     "height": 680
   },
-  "background_url": "https://vynilord031.github.io/nevoa-portas/background.html?v=294"
+  "background_url": "https://vynilord031.github.io/nevoa-portas/background.html?v=295"
 }

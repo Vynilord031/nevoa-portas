@@ -5,7 +5,7 @@
 import {
   OBR, EXPLORE_MSG, SRC_KEY, walkUnits, toPx,
   walkBlocked, walkStep, aimRotation, norm360, turnToward, edgePush, quantZ, flashOrigin,
-} from "./shared.js?v=294";
+} from "./shared.js?v=295";
 
 const pad = document.getElementById("pad");
 const send = (d) => OBR.broadcast.sendMessage(EXPLORE_MSG, d, { destination: "LOCAL" }).catch(() => {});

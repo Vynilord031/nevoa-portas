@@ -1,8 +1,8 @@
 import OBR, { buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
-import { WALL_TYPES } from "./core.js?v=294";
+import { WALL_TYPES } from "./core.js?v=295";
 
 export { OBR, buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel };
-export * from "./core.js?v=294";
+export * from "./core.js?v=295";
 
 export const ID = "com.vynilord031.nevoa-portas";
 export const WALL_KEY = `${ID}/wall`;         // (antigo) parede desenhada pela extensão — não é mais usada
@@ -507,9 +507,14 @@ ${tokCalls}
 
 // Uniforms dos segmentos: lista [{ax,ay,bx,by}] (até NSEG) -> float3 w0..w(NV3-1).
 export function segUniforms(segs) {
-  const f = [];
-  for (const s of segs.slice(0, NSEG)) f.push(s.ax, s.ay, s.bx, s.by);
-  while (f.length < NV3 * 3) f.push(0);
+  // Cada par de paredes ocupa 3 vetores (9 números): parede 2j nos números 9j..9j+3, parede 2j+1 em 9j+4..9j+7
+  // e o 9º sobra. ANTES ia tudo colado (4 por parede) e, da 3ª parede em diante, o shader lia tudo deslocado:
+  // paredes "fantasmas" em lugares aleatórios e as de verdade sumiam (a cor vazava pela parede).
+  const f = new Array(NV3 * 3).fill(0);
+  segs.slice(0, NSEG).forEach((s, k) => {
+    const o = Math.floor(k / 2) * 9 + (k % 2) * 4;
+    f[o] = s.ax; f[o + 1] = s.ay; f[o + 2] = s.bx; f[o + 3] = s.by;
+  });
   const out = [{ name: "nseg", value: Math.min(NSEG, segs.length) }];
   for (let i = 0; i < NV3; i++) out.push({ name: `w${i}`, value: { x: f[i * 3], y: f[i * 3 + 1], z: f[i * 3 + 2] } });
   return out;

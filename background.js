@@ -7,9 +7,9 @@ import {
   DOOR_COLORS, isSwingLike, PARTY, FOG_TOOL,
   seedOf, flashOrigin, hexToVec3, SKSL_LIGHT, segUniforms, tokUniforms, NTOK, NSEG, ANIM_CODE,
   AIM_LIVE, blockedMoveC, GROUPS_KEY, CTRL_KEY, normCtrl, normGroup, srcLit, blinkState, doorGroup, toggleGroup, isMine, fixCtrlImage,
-} from "./shared.js?v=294";
-import { setupTools, setupMenus, resetTools } from "./tools.js?v=294";
-import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=294";
+} from "./shared.js?v=295";
+import { setupTools, setupMenus, resetTools } from "./tools.js?v=295";
+import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=295";
 
 // ======================================================================
 // Estado local. A névoa é a do próprio Owlbear. A extensão cria, só neste computador:

@@ -1,5 +1,7 @@
 # Névoa & Portas v2.3
 
+## Correção da v2.9.5 (a cor parando de verdade na parede)
+- **Causa real achada na sua sala:** as paredes eram mandadas ao shader do brilho "coladas" (4 números por parede), mas o shader lê de 2 em 2 paredes com um espaço sobrando. Da 3ª parede em diante, tudo era lido deslocado: as paredes de verdade sumiam e apareciam paredes "fantasmas" em lugares aleatórios (por isso a cor vazava e às vezes fazia um recorte estranho em cunha). Corrigido e conferido no Skia com as paredes reais da sala: a cor fica no corredor e só passa onde a parede acaba.
 ## Correções da v2.9.4 (cor que vazava pela parede + luz em tempo real)
 - **Cor/intensidade do brilho refeita:** testado na sala real, a parede estava na lista do brilho, mas o shader convertia a posição com a matriz do Owlbear num formato errado, e as paredes iam parar no lugar errado (a cor atravessava tudo). Agora o brilho usa o mesmo centro e giro da luz; a matriz do Owlbear só é usada se passar numa conferência. Conferido no Skia (o mesmo motor do Owlbear): a cor para na parede.
 - **Modo Exploração:** a lanterna, o brilho, a visão e a máscara do cone agora são movidos pela própria camada do modo, no mesmo quadro do token e da câmera (antes davam uma volta pelo background e chegavam atrasados).
