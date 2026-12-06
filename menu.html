@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Névoa & Portas</title>
+<link rel="stylesheet" href="style.css?v=292">
+</head>
+<body class="embed">
+  <div id="ed"></div>
+<script type="module">
+  import { OBR } from "./shared.js?v=292";
+  import { mountEditor } from "./editor.js?v=292";
+  OBR.onReady(() => {
+    OBR.theme.getTheme().then((t) => {
+      const r = document.documentElement.style;
+      r.setProperty("--fg", t.text.primary);
+      r.setProperty("--muted", t.text.secondary);
+      r.setProperty("--accent", t.primary.main);
+    });
+    mountEditor(document.getElementById("ed"), { embed: true });
+  });
+</script>
+</body>
+</html>

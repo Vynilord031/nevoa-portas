@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Névoa & Portas</title>
+<link rel="stylesheet" href="style.css?v=292">
+</head>
+<body>
+  <header class="head">
+    <h1><img src="icon.svg" alt="" class="logo"> Névoa &amp; Portas</h1>
+    <div id="status" class="chips"></div>
+  </header>
+  <div id="msg" class="muted"></div>
+
+  <!-- ================= MESTRE ================= -->
+  <div id="gm" class="hide">
+    <nav class="tabs main" id="mainTabs">
+      <button data-main="home" class="on"><b>🏠</b>Início</button>
+      <button data-main="obj"><b>🎯</b>Selecionado<span class="badge hide" id="selBadge"></span></button>
+      <button data-main="scene"><b>⚙️</b>Ajustes</button>
+      <button data-main="help"><b>❓</b>Ajuda</button>
+    </nav>
+
+    <!-- Início: passo a passo + atalhos -->
+    <div class="pane on" data-mpane="home">
+      <details class="card steps-card" id="stepsBox" open>
+        <summary><span>Primeiros passos</span><span class="pill" id="stepsCount"></span></summary>
+        <ol class="steps" id="steps"></ol>
+      </details>
+
+      <h3>Atalhos</h3>
+      <div class="tiles">
+        <button class="tile" id="qDoor"><b>🚪</b><span>Criar porta</span></button>
+        <button class="tile" id="qPreview"><b>👁️</b><span id="qPreviewTxt">Ver como jogadores</span></button>
+        <button class="tile" id="qSwitch"><b>🔌</b><span>Interruptor de luz</span></button>
+        <button class="tile" id="qButton"><b>🔘</b><span>Botão de porta</span></button>
+        <button class="tile" id="qLink"><b>🔗</b><span>Ligar a lâmpadas / portas</span></button>
+        <button class="tile" id="qFog"><b>🧱</b><span>Desenhar paredes (Névoa)</span></button>
+        <button class="tile" id="qExplore"><b>🧭</b><span>Modo Exploração</span></button>
+      </div>
+      <div id="ctrlPicker" class="picker hide"></div>
+
+      <div id="groupsBox" class="hide">
+        <h3>Interruptores e botões da cena</h3>
+        <div id="groupList"></div>
+      </div>
+    </div>
+
+    <!-- Selecionado: editor do que está selecionado -->
+    <div class="pane" data-mpane="obj"><div id="ed"></div></div>
+
+    <!-- Ajustes: básico na frente, o resto em "Avançado" -->
+    <div class="pane" data-mpane="scene">
+      <div class="card">
+        <label class="f"><span><b>Escurecer o mapa todo</b><small>Cobre a cena com névoa; as luzes revelam.</small></span><input type="checkbox" class="sw" id="fogFill"></label>
+        <label class="f"><span><b>Ver a cena como</b><small>Só no seu computador, para testar.</small></span><select id="viewAs"></select></label>
+        <label class="f"><span><b id="reachLabel">Alcance para abrir portas</b><small>Distância do personagem até a porta · 0 = sem limite.</small></span><input type="number" data-set="reachU" id="reachU" min="0" max="9999" step="0.5"></label>
+        <label class="f"><span><b>Personagens esbarram nas paredes</b><small>Não atravessam paredes nem portas fechadas.</small></span><input type="checkbox" class="sw" data-set="collide"></label>
+      </div>
+      <div class="card">
+        <h4>🧭 Modo Exploração</h4>
+        <label class="f"><span><b id="walkLabel">Velocidade de caminhada</b><small>Por segundo, com W A S D (Shift corre o dobro).</small></span><input type="number" data-set="walkSpeed" id="walkSpeed" min="0.1" max="999" step="0.1"></label>
+        <label class="f"><span><b>Câmera vai até o canto</b><small>Mouse na borda da tela leva a câmera para lá e afasta um pouco.</small></span><input type="checkbox" class="sw" data-set="camEdge"></label>
+      </div>
+      <details class="card">
+        <summary>Avançado</summary>
+        <label class="f"><span>Borda da luz suave</span><input type="checkbox" class="sw" data-set="softEdge"></label>
+        <label class="f"><span>Mostrar traço nas bordas da névoa</span><input type="checkbox" class="sw" data-set="showWalls"></label>
+        <label class="f"><span>Ferramenta Apontar empurra portas</span><input type="checkbox" class="sw" data-set="pointerHand"></label>
+        <label class="f"><span>Direção da lanterna e do cone<small>Use se o cone apontar para o lado errado.</small></span><button class="act" id="coneTurn"></button></label>
+        <p class="muted" id="scaleInfo"></p>
+        <p class="muted" id="counts"></p>
+        <button class="act hide" id="oldWalls"></button>
+      </details>
+    </div>
+
+    <!-- Ajuda: perguntas curtas -->
+    <div class="pane" data-mpane="help">
+      <details class="card faq" open><summary>Como escureço o mapa?</summary>
+        <p>Em <b>Início</b>, passo 1, ou em <b>Ajustes › Escurecer o mapa todo</b>. Depois as luzes dos tokens revelam a névoa.</p></details>
+      <details class="card faq"><summary>Como faço paredes?</summary>
+        <p>Use a ferramenta <b>Névoa</b> do próprio Owlbear e desenhe as formas das salas. As bordas de cada forma viram
+          paredes: a luz não passa delas (só pelas portas abertas).</p></details>
+      <details class="card faq"><summary>Como dou luz ou visão a um personagem?</summary>
+        <p>Clique no token. A aba <b>🎯 Selecionado</b> abre sozinha: escolha <b>🔥 Tocha</b>, <b>🔦 Lanterna</b> ou
+          <b>👁️ Visão no escuro</b>. Na aba <b>🧍 Jogadores</b> do token você marca quem enxerga por ele e pode
+          limitar a visão a um <b>cone</b> à frente.</p></details>
+      <details class="card faq"><summary>Como crio uma porta?</summary>
+        <p>Clique em <b>🚪 Criar porta</b> e depois no início e no fim do vão, <b>sobre a borda</b> de uma forma de névoa
+          (ou arraste). Alt = sem encaixe na grade. Shift+clique numa porta apaga.</p></details>
+      <details class="card faq"><summary>Como abro, tranco ou edito uma porta?</summary>
+        <p>Com a ferramenta <b>Névoa &amp; Portas</b> (barra da esquerda): clique abre/fecha; arraste empurra.
+          Shift+clique tranca, Ctrl+clique seleciona para editar (estilo, cor, tempo). Jogadores abrem com a ferramenta
+          <b>Apontar</b>, arrastando a porta perto do personagem.</p></details>
+      <details class="card faq"><summary>O que é o Modo Exploração?</summary>
+        <p>Ícone 🧭 na barra da esquerda (ou o atalho em Início). O jogador anda com <b>W A S D</b> na velocidade de
+          <b>Ajustes</b>, mira a lanterna e a visão com o mouse, <b>E</b> abre portas e aciona interruptores (um balão
+          aparece perto), <b>F</b> liga/desliga a lanterna, <b>R</b> fecha os olhos e <b>Esc</b> sai. A câmera segue o
+          personagem; com o mouse no canto da tela ela vai até lá. Mestre: selecione o token antes.</p></details>
+      <details class="card faq"><summary>Interruptores e botões</summary>
+        <p>🔌 <b>Interruptor</b> acende e apaga um grupo de lâmpadas. 🔘 <b>Botão</b> abre e fecha um grupo de portas
+          (a porta só abre pelo botão). Crie em <b>Início</b>, depois use <b>🔗 Ligar</b>: clique no interruptor e em cada
+          lâmpada/porta. Todos acionam clicando nele com <b>Apontar</b>.</p></details>
+      <details class="card faq"><summary>Como vejo o que os jogadores veem?</summary>
+        <p>Botão <b>👁️ Ver como jogadores</b> em Início (ou o 👁 na barra da Névoa). Clique de novo para voltar a ver tudo.</p></details>
+    </div>
+  </div>
+
+  <!-- ================= JOGADOR ================= -->
+  <div id="player" class="hide">
+    <h3>Seus personagens</h3>
+    <div id="mine"></div>
+    <h3>Portas perto de você</h3>
+    <div id="nearDoors"></div>
+    <button class="act primary wide" id="pExplore">🧭 Entrar no Modo Exploração</button>
+    <div class="card tips">
+      <p>🧭 <b>Modo Exploração:</b> ande com <b>W A S D</b>, mire com o mouse, <b>E</b> usa portas e interruptores, <b>F</b> lanterna, <b>R</b> fecha os olhos, <b>Esc</b> sai.</p>
+      <p>🚶 <b>Andar:</b> ferramenta <b>Mover</b>. O personagem esbarra nas paredes e portas fechadas.</p>
+      <p>✋ <b>Abrir porta:</b> ferramenta <b>Apontar</b>, perto do personagem: arraste a porta. Ou use os botões acima.</p>
+      <p>🔌 <b>Interruptor / botão:</b> clique nele com <b>Apontar</b>.</p>
+    </div>
+  </div>
+<script type="module" src="popover.js?v=292"></script>
+</body>
+</html>

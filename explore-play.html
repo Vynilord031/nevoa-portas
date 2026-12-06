@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Exploração</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none;
+               font: 13px system-ui, "Segoe UI", Roboto, sans-serif; }
+  /* camada que recebe o mouse (transparente): o mapa aparece por baixo */
+  #pad { position: fixed; inset: 0; cursor: crosshair; background: rgba(0,0,0,0.001); }
+  /* barrinha das teclas */
+  .bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+         white-space: nowrap; padding: 7px 8px 7px 14px; border-radius: 999px; background: rgba(18, 19, 28, 0.72);
+         color: #d9dbe6; backdrop-filter: blur(4px); box-shadow: 0 4px 18px rgba(0,0,0,.35); opacity: 0; animation: in .5s .1s ease forwards; z-index: 5; }
+  @keyframes in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  kbd { display: inline-block; min-width: 14px; padding: 1px 5px; margin-right: 3px; border-radius: 5px; background: #2c2e3d;
+        border: 1px solid #4a4d63; border-bottom-width: 2px; font: 600 11px/1.4 ui-monospace, Consolas, monospace; text-align: center; color: #ffe9b0; }
+  .bar button { border: 0; border-radius: 999px; padding: 5px 11px; background: #3a2c1b; color: #ffcf8a; font: 600 12px system-ui, sans-serif; cursor: pointer; }
+  .bar button:hover { filter: brightness(1.2); }
+  /* sem foco do teclado: pede um clique */
+  #focus { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); padding: 8px 14px; border-radius: 10px;
+           background: rgba(18,19,28,.85); color: #ffe9b0; font-weight: 600; display: none; z-index: 6; pointer-events: none; }
+  body.nofocus #focus { display: block; }
+  /* pálpebras */
+  .lid { position: fixed; left: -10%; width: 120%; height: 56%; background: #050507; transition: transform .55s cubic-bezier(.55,.05,.35,1); z-index: 3; pointer-events: none; }
+  .lid.top { top: 0; border-radius: 0 0 50% 50% / 0 0 22% 22%; transform: translateY(-110%); box-shadow: 0 18px 40px 20px rgba(0,0,0,.65); }
+  .lid.bot { bottom: 0; border-radius: 50% 50% 0 0 / 22% 22% 0 0; transform: translateY(110%); box-shadow: 0 -18px 40px 20px rgba(0,0,0,.65); }
+  body.closed .lid { transform: translateY(0); }
+  .shade { position: fixed; inset: 0; background: radial-gradient(ellipse at center, transparent 30%, rgba(0,0,0,.55) 100%);
+           opacity: 0; transition: opacity .5s ease; z-index: 2; pointer-events: none; }
+  body.closed .shade { opacity: 1; }
+  .hint { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #6c6f80; font: 600 14px system-ui, sans-serif;
+          opacity: 0; transition: opacity .4s .4s; z-index: 4; pointer-events: none; }
+  body.closed .hint { opacity: 1; }
+</style>
+</head>
+<body class="nofocus">
+<div id="pad"></div>
+<div class="shade"></div>
+<div class="lid top"></div>
+<div class="lid bot"></div>
+<div class="hint">Olhos fechados · <kbd>R</kbd> abre</div>
+<div id="focus">Clique na tela para controlar o personagem</div>
+<div class="bar">
+  <span><kbd>WASD</kbd>andar</span>
+  <span><kbd>⇧</kbd>correr</span>
+  <span><kbd>E</kbd>usar</span>
+  <span><kbd>F</kbd>lanterna</span>
+  <span><kbd>R</kbd>olhos</span>
+  <button id="exit">Sair <kbd>Esc</kbd></button>
+</div>
+<script type="module" src="explore-play.js?v=292"></script>
+</body>
+</html>

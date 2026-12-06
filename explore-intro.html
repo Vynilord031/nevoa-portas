@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Modo Exploração</title>
+<style>
+  html, body { margin: 0; background: #1b1c26; color: #eceef5; font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .box { padding: 20px 22px 16px; }
+  h2 { margin: 0 0 6px; font-size: 20px; display: flex; gap: 8px; align-items: center; }
+  p { margin: 6px 0 10px; color: #c4c7d4; }
+  ul { list-style: none; padding: 0; margin: 10px 0 12px; display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; align-items: center; }
+  kbd { display: inline-block; min-width: 22px; padding: 2px 7px; border-radius: 6px; background: #2c2e3d; border: 1px solid #4a4d63;
+        border-bottom-width: 3px; font: 600 12px/1.4 ui-monospace, Consolas, monospace; text-align: center; color: #ffe9b0; }
+  .note { font-size: 12.5px; background: #24263a; border-radius: 8px; padding: 8px 10px; color: #b9bdd0; }
+  label { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; color: #c4c7d4; cursor: pointer; }
+  .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  button { font: 600 14px system-ui, sans-serif; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
+  #cancel { background: #2c2e3d; color: #d6d8e3; }
+  #go { background: #ffb347; color: #20150a; }
+  button:hover { filter: brightness(1.1); }
+</style>
+</head>
+<body>
+<div class="box">
+  <h2>🧭 Modo Exploração</h2>
+  <p>Você controla o personagem como num jogo. Ao entrar, o painel da extensão fecha e a câmera passa a seguir o personagem, para mais imersão.</p>
+  <ul>
+    <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></li><li>Andar (<kbd>Shift</kbd> corre)</li>
+    <li><kbd>Mouse</kbd></li><li>Mira a lanterna e a visão · no canto da tela, a câmera vai até lá</li>
+    <li><kbd>E</kbd></li><li>Interagir (porta, interruptor, botão)</li>
+    <li><kbd>F</kbd></li><li>Liga / desliga a lanterna</li>
+    <li><kbd>R</kbd></li><li>Fecha / abre os olhos</li>
+    <li><kbd>Arrastar</kbd></li><li>Puxa ou empurra a porta com a mão</li>
+    <li><kbd>Esc</kbd></li><li>Sair do modo</li>
+  </ul>
+  <div class="note">Depois de entrar, se nenhum token estiver selecionado, <b>clique no token que você quer controlar</b>.</div>
+  <div class="note" style="margin-top:6px">As barras do próprio Owlbear não podem ser escondidas por extensões. Para tela cheia, aperte <kbd>F11</kbd>.</div>
+  <label><input type="checkbox" id="skip"> Não mostrar este aviso de novo</label>
+  <div class="btns"><button id="cancel">Cancelar</button><button id="go">Entrar</button></div>
+</div>
+<script type="module">
+  import { OBR, ID, EXPLORE_MSG, EXPLORE_SKIP } from "./shared.js?v=292";
+  const close = () => OBR.modal.close(`${ID}/explore-intro`).catch(() => {});
+  OBR.onReady(() => {
+    document.getElementById("cancel").onclick = close;
+    document.getElementById("go").onclick = async () => {
+      try { if (document.getElementById("skip").checked) localStorage.setItem(EXPLORE_SKIP, "1"); } catch {}
+      await OBR.broadcast.sendMessage(EXPLORE_MSG, { t: "go" }, { destination: "LOCAL" }).catch(() => {});
+      close();
+    };
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); if (e.key === "Enter") document.getElementById("go").click(); });
+    document.getElementById("go").focus();
+  });
+</script>
+</body>
+</html>
