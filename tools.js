@@ -6,7 +6,7 @@ import {
   reachDistance, reachUnits, toPx, requestDoor, REJECT_MSG,
   wallSegments, distToSeg, projectOnSeg,
   CTRL_KEY, SRC_KEY, normCtrl, normGroup, normSrc, pressCtrl, toggleGroup, halfExtent, newGroup,
-} from "./shared.js?v=295";
+} from "./shared.js?v=300";
 
 const PREVIEW_ID = `${ID}/local/preview`;
 const DOOR_COLOR = "#ff9f1a";
@@ -593,6 +593,6 @@ export async function setupMenus() {
   await OBR.contextMenu.create({
     id: `${ID}/menu`,
     icons: [{ icon: icon("icon.svg"), label: "Névoa & Portas", filter: { roles: ["GM"] } }],
-    embed: { url: new URL("menu.html?v=295", import.meta.url).href, height: 420 },
+    embed: { url: new URL("menu.html?v=300", import.meta.url).href, height: 420 },
   });
 }

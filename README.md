@@ -1,5 +1,17 @@
-# Névoa & Portas v2.3
+# Névoa & Portas v3.0
 
+## Novidades da v3.0 (névoa de guerra própria)
+- **Névoa e luz próprias, num efeito só:** a extensão não usa mais as luzes e paredes nativas do Owlbear. Um único shader (arquivo novo `world.js`) desenha, em cada computador, a névoa (o que os personagens do jogador não enxergam), o escuro e as luzes coloridas com sombra das paredes, portas fechadas e tokens.
+- **Sem travadas:** o efeito fica preso ao personagem principal; o Owlbear passa a posição e o giro dele direto ao shader, então visão e lanterna andam junto em tempo real (arrastando com Mover ou no Modo Exploração).
+- **Linha de visão de verdade:** o jogador vê até onde as paredes deixam (cone, olhos fechados e visão no escuro continuam valendo). Tokens que não são dele tapam a visão com o formato do desenho.
+- **Escurecer o mapa:** agora é o escuro da extensão (só as luzes iluminam, com a cor delas; azul + vermelho = roxo). O mestre vê o mapa à meia-luz.
+- **Migração automática (mestre):** ao abrir a cena, as formas da névoa do Owlbear ficam escondidas (continuam sendo as paredes) e o "preencher com névoa" vira o "Escurecer" da extensão.
+- **Motor clássico:** em Ajustes › Avançado › "Motor clássico" volta ao jeito da 2.9 (a extensão mostra as formas da névoa de novo).
+- Limites do shader: 64 trechos de parede perto, 6 luzes, 4 tokens tapando, 3 personagens por jogador.
+
+## Novidades da v2.9.6 (sombra com o formato do token)
+- **Sombra dos tokens no formato do desenho:** a extensão lê a transparência do PNG de cada token (uma vez) e usa o contorno dele (polígono de até 8 pontos) para projetar a sombra no brilho. Antes todo token virava um círculo "chapado". O próprio token continua aceso. Se a imagem não puder ser lida, volta ao círculo.
+- **Sombras no lugar certo:** o brilho não usa mais a "matriz" do Owlbear (na sala real ela deslocava as sombras e criava manchas escuras sem motivo, como a sombra redonda embaixo da lâmpada). Tudo é calculado pelo centro e giro da luz, conferido no Skia.
 ## Correção da v2.9.5 (a cor parando de verdade na parede)
 - **Causa real achada na sua sala:** as paredes eram mandadas ao shader do brilho "coladas" (4 números por parede), mas o shader lê de 2 em 2 paredes com um espaço sobrando. Da 3ª parede em diante, tudo era lido deslocado: as paredes de verdade sumiam e apareciam paredes "fantasmas" em lugares aleatórios (por isso a cor vazava e às vezes fazia um recorte estranho em cunha). Corrigido e conferido no Skia com as paredes reais da sala: a cor fica no corredor e só passa onde a parede acaba.
 ## Correções da v2.9.4 (cor que vazava pela parede + luz em tempo real)

@@ -3,8 +3,8 @@ import {
   normSettings, normSrc, normDoor, isMine, doorEndsOf, reachDistance, requestDoor, VIEW_KEY, DOORS_KEY,
   GROUPS_KEY, CTRL_KINDS, normGroup, toggleGroup, editGroups, createCtrl, PARTY,
   TOOL_ID, MODE_DOOR, MODE_LINK, FOG_TOOL, SEL_DOOR, walkUnits, EXPLORE_MSG, EXPLORE_SKIP, ID,
-} from "./shared.js?v=295";
-import { mountEditor, variantGrid } from "./editor.js?v=295";
+} from "./shared.js?v=300";
+import { mountEditor, variantGrid } from "./editor.js?v=300";
 
 const $ = (id) => document.getElementById(id);
 const isSrc = (i) => i.metadata[SRC_KEY] !== undefined;
@@ -88,7 +88,7 @@ function renderStatus() {
 
 function renderSteps() {
   const steps = [
-    { done: stats.fog, t: "Escurecer o mapa", d: "Cobre a cena com névoa. As luzes vão revelar.", b: stats.fog ? "" : "Escurecer", go: () => setFog(true) },
+    { done: stats.fog, t: "Escurecer o mapa", d: "Deixa a cena no escuro. Só as luzes iluminam.", b: stats.fog ? "" : "Escurecer", go: () => setFog(true) },
     { done: stats.walls > 0, t: "Desenhar as paredes", d: "Na ferramenta Névoa do Owlbear, desenhe as salas. As bordas viram paredes.", b: "Abrir Névoa", go: () => useTool(FOG_TOOL, null, "Desenhe as formas das salas: as bordas viram paredes.") },
     { done: stats.lights > 0, t: "Dar luz aos personagens", d: "Clique num token no mapa e escolha 🔥 Tocha, 🔦 Lanterna ou 👁️ Visão no escuro.", b: "", go: null },
     { done: stats.doors > 0, t: "Colocar portas", d: "Clique no início e no fim do vão, sobre a borda de uma parede.", b: "Criar porta", go: createDoor },
@@ -105,8 +105,16 @@ function renderSteps() {
   for (const b of ol.querySelectorAll("[data-step]")) b.onclick = () => steps[+b.dataset.step].go?.();
 }
 
+// 3.0: "Escurecer" é o escuro da própria extensão (settings.dark). No motor clássico também liga o
+// "preencher com névoa" do Owlbear.
+const classic = () => settings.engine === "classic";
 async function setFog(on) {
-  try { await OBR.scene.fog.setFilled(on); } catch (e) { console.error("[Névoa] névoa", e); }
+  try {
+    const cur = normSettings((await OBR.scene.getMetadata())[SETTINGS_KEY]);
+    settings = { ...cur, dark: on };
+    await OBR.scene.setMetadata({ [SETTINGS_KEY]: settings });
+    if (classic()) await OBR.scene.fog.setFilled(on);
+  } catch (e) { console.error("[Névoa] névoa", e); }
   stats.fog = on; $("fogFill").checked = on;
   renderStatus(); renderSteps();
 }
@@ -126,7 +134,10 @@ async function refreshScene() {
   }
   const turn = ((settings.coneTurn || 0) % 360 + 360) % 360;
   $("coneTurn").textContent = `${turn ? `${turn}°` : "padrão"} · girar 90°`;
-  try { stats.fog = !!(await OBR.scene.fog.getFilled()); $("fogFill").checked = stats.fog; } catch {}
+  if (classic()) { try { stats.fog = !!(await OBR.scene.fog.getFilled()); } catch {} }
+  else stats.fog = !!settings.dark;
+  $("fogFill").checked = stats.fog;
+  $("classicEngine").checked = classic();
   const all = await OBR.scene.items.getItems((i) => isWall(i) || isSrc(i) || isOldWall(i));
   const n = (f) => all.filter(f).length;
   stats.walls = n(isWall);
@@ -191,7 +202,7 @@ async function openExplore() {
   let skip = false;
   try { skip = localStorage.getItem(EXPLORE_SKIP) === "1"; } catch {}
   if (skip) return OBR.broadcast.sendMessage(EXPLORE_MSG, { t: "go" }, { destination: "LOCAL" }).catch(() => {});
-  return OBR.modal.open({ id: `${ID}/explore-intro`, url: new URL("explore-intro.html?v=295", import.meta.url).href, width: 460, height: 500 }).catch(() => {});
+  return OBR.modal.open({ id: `${ID}/explore-intro`, url: new URL("explore-intro.html?v=300", import.meta.url).href, width: 460, height: 500 }).catch(() => {});
 }
 
 let setTimer = null, setPatch = {};
@@ -225,7 +236,13 @@ function bindSettings() {
     await OBR.scene.setMetadata({ [SETTINGS_KEY]: { ...cur, coneTurn: (((cur.coneTurn || 0) + 90) % 360) } });
   };
   $("fogFill").onchange = () => setFog($("fogFill").checked);
-  OBR.scene.fog.onChange?.((f) => { stats.fog = !!f.filled; $("fogFill").checked = stats.fog; renderStatus(); renderSteps(); });
+  OBR.scene.fog.onChange?.((f) => { if (!classic()) return; stats.fog = !!f.filled; $("fogFill").checked = stats.fog; renderStatus(); renderSteps(); });
+  // motor clássico: volta às luzes/paredes nativas do Owlbear (a extensão mostra de novo as formas da névoa)
+  $("classicEngine").onchange = async () => {
+    const cur = normSettings((await OBR.scene.getMetadata())[SETTINGS_KEY]);
+    settings = { ...cur, engine: $("classicEngine").checked ? "classic" : "own" };
+    await OBR.scene.setMetadata({ [SETTINGS_KEY]: settings });
+  };
   // atalhos
   $("qDoor").onclick = createDoor;
   $("qPreview").onclick = () => setView(getView() ? "" : PARTY);

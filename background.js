@@ -5,11 +5,12 @@ import {
   revealsFor, ownedBy, DOORS_KEY, DOOR_LIVE, SEL_DOOR, doorEndsOf, editDoors, setDoor, newDoorId,
   wallSegments, doorEnds, cutByDoors, chainSegments, doorPanel, doorPanels, ease, distToSeg,
   DOOR_COLORS, isSwingLike, PARTY, FOG_TOOL,
-  seedOf, flashOrigin, hexToVec3, SKSL_LIGHT, segUniforms, tokUniforms, NTOK, NSEG, ANIM_CODE,
+  seedOf, flashOrigin, hexToVec3, SKSL_LIGHT, segUniforms, tokUniforms, NTOK, NTP, NSEG, ANIM_CODE,
   AIM_LIVE, blockedMoveC, GROUPS_KEY, CTRL_KEY, normCtrl, normGroup, srcLit, blinkState, doorGroup, toggleGroup, isMine, fixCtrlImage,
-} from "./shared.js?v=295";
-import { setupTools, setupMenus, resetTools } from "./tools.js?v=295";
-import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=295";
+} from "./shared.js?v=300";
+import { setupTools, setupMenus, resetTools } from "./tools.js?v=300";
+import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=300";
+import { SKSL_WORLD, worldUniforms, NSW, NOCC, NL, NVX } from "./world.js?v=300";
 
 // ======================================================================
 // Estado local. A névoa é a do próprio Owlbear. A extensão cria, só neste computador:
@@ -116,6 +117,7 @@ function setPose(id, pos, rel) {
 function remoteAim(id, rel) {
   liveAim.set(id, { rel, t: performance.now() });
   const it = tokens.find((t) => t.id === id);
+  if (settings.engine !== "classic") { request(); return; }   // 3.0: o efeito único é redesenhado
   if (it) fastPose(id, it.position, (it.rotation || 0) + rel);
 }
 let aimSent = 0, aimPending = null, aimTimer = null;
@@ -197,6 +199,40 @@ async function fixCtrlImages() {
     });
   } catch (e) { console.error("[Névoa] imagens dos controles", e); }
   finally { fixingCtrl = false; }
+}
+
+// 3.0 (motor próprio): as formas da névoa do Owlbear viram só paredes (ficam escondidas, senão o Owlbear as
+// pinta por cima de tudo para os jogadores) e o "preencher com névoa" vira o nosso "Escurecer o mapa".
+// Voltando ao motor clássico, o mestre desfaz isso (só nas formas que a extensão escondeu).
+const HID_KEY = `${ID}/fog-hid`;
+let fogBusy = false;
+async function syncFogEngine() {
+  if (role !== "GM" || fogBusy || !sceneOn) return;
+  const own = settings.engine !== "classic";
+  const flip = own ? walls.filter((w) => w.visible) : walls.filter((w) => !w.visible && w.metadata[HID_KEY]);
+  let filled = null;
+  try { filled = !!(await OBR.scene.fog.getFilled()); } catch {}
+  const fixFill = own ? filled === true : filled === false && !!settings.dark;
+  if (!flip.length && !fixFill) return;
+  fogBusy = true;
+  try {
+    if (fixFill) {
+      if (own) {
+        const md = await OBR.scene.getMetadata();
+        await OBR.scene.setMetadata({ [SETTINGS_KEY]: { ...(md[SETTINGS_KEY] || {}), dark: true } });
+      }
+      await OBR.scene.fog.setFilled(!own);
+    }
+    if (flip.length) {
+      await OBR.scene.items.updateItems(flip.map((i) => i.id), (ds) => {
+        for (const d of ds) {
+          if (own) { d.visible = false; d.metadata[HID_KEY] = true; }
+          else { d.visible = true; delete d.metadata[HID_KEY]; }
+        }
+      });
+    }
+  } catch (e) { console.error("[Névoa] motor da névoa", e); }
+  finally { fogBusy = false; }
 }
 
 // Portas antigas eram desenhos escondidos: o mestre as passa para os dados da cena e apaga os desenhos.
@@ -363,24 +399,80 @@ function nearSegs(block, x, y, r) {
   for (const k of who) if (k >= 0) keep.add(k);
   return [...keep].sort((a, b) => a - b).slice(0, NSEG).map((k) => near[k].s);
 }
-async function render() {
-  blinkNext = Infinity;
-  fxNext = new Map();
-  const { animating, geo, cut, block } = geometry();
-  const lights = collectLights();
-  const wanted = new Map();   // id -> { type, val, build(), patch(d) }
-
+// ---------------------------------------------------------------- contorno dos tokens (sombra com o formato do PNG)
+// Lê a transparência da imagem do token uma vez (64×64), tira o polígono convexo das partes opacas e
+// reduz a NTP pontos. Enquanto a imagem não carregou (ou se o servidor não deixar ler), usa um círculo.
+const outlineCache = new Map();   // url -> null (carregando) | false (falhou) | [{u,v}] (0..1 na imagem)
+function hull2(pts) {
+  pts.sort((a, b) => a.x - b.x || a.y - b.y);
+  const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function reduceHull(h, n) {
+  const area = (a, b, c) => Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  h = h.slice();
+  while (h.length > n) {
+    let best = 0, bv = Infinity;
+    for (let i = 0; i < h.length; i++) { const v = area(h[(i - 1 + h.length) % h.length], h[i], h[(i + 1) % h.length]); if (v < bv) { bv = v; best = i; } }
+    h.splice(best, 1);
+  }
+  return h;
+}
+function loadOutline(url) {
+  if (outlineCache.has(url)) return;
+  outlineCache.set(url, null);
+  const img = new window.Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const N = 64, cv = document.createElement("canvas");
+      cv.width = N; cv.height = N;
+      const cx = cv.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(img, 0, 0, N, N);
+      const a = cx.getImageData(0, 0, N, N).data, pts = [];
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (a[(y * N + x) * 4 + 3] > 110) pts.push({ x, y }, { x: x + 1, y }, { x, y: y + 1 }, { x: x + 1, y: y + 1 });
+      outlineCache.set(url, pts.length >= 3 ? reduceHull(hull2(pts), NTP).map((p) => ({ u: p.x / N, v: p.y / N })) : false);
+    } catch { outlineCache.set(url, false); }   // imagem sem permissão de leitura: fica o círculo
+    request();
+  };
+  img.onerror = () => { outlineCache.set(url, false); };
+  img.src = url;
+}
+// Contorno do token no mapa (posição P): { r: raio que cobre tudo, pts: polígono ou null (círculo) }.
+function tokOutline(t, P) {
+  const img = t.image, g = t.grid;
+  const fallback = { r: halfExtent(t, dpi) * 0.75, pts: null };
+  if (!img?.url || !g || !(img.width > 0) || !(img.height > 0)) return fallback;
+  loadOutline(img.url);
+  const o = outlineCache.get(img.url);
+  if (!o) return fallback;
+  const k = dpi / (g.dpi || dpi), sx = (t.scale?.x ?? 1) * k, sy = (t.scale?.y ?? 1) * k;
+  const rad = ((t.rotation || 0) * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
+  let r = 0;
+  const pts = o.map(({ u, v }) => {
+    const lx = (u * img.width - (g.offset?.x ?? img.width / 2)) * sx, ly = (v * img.height - (g.offset?.y ?? img.height / 2)) * sy;
+    const q = { x: P.x + lx * c - ly * s, y: P.y + lx * s + ly * c };
+    r = Math.max(r, Math.hypot(q.x - P.x, q.y - P.y));
+    return q;
+  });
+  return { r: r || fallback.r, pts };
+}
+// Motor clássico (até a 2.9): luzes e paredes NATIVAS do Owlbear revelam a névoa dele; o brilho colorido por cima.
+function classicFx(lights, geo, cut, block, wanted) {
   // --- luzes (brilho com sombra calculada no shader) ---
   for (const l of lights) {
     if (!(l.cfg.intensity > 0)) continue;
     const id = L(`glow/${l.key}`);
     // O brilho respeita paredes e portas (a cor só escapa pelo vão de uma porta aberta e "invade" o corredor).
-    // O shader trabalha em coordenadas do mundo (matriz "model"), então a sombra fica certa mesmo com o token
-    // andando. Luz de token: busca paredes num raio maior, para cobrir o arrasto até o próximo redesenho.
+    // O shader calcula as sombras no mapa a partir do centro (org) e do giro (rot) da luz.
+    // Luz de token: busca paredes num raio maior, para cobrir o arrasto até o próximo redesenho.
     const segs = nearSegs(block, l.x, l.y, l.fixed ? l.r : l.r * 1.6);
     // tokens no caminho da luz fazem sombra no brilho (menos o próprio token que carrega a luz)
     const occ = tokens.filter((t) => t.visible && t.id !== l.item && (t.layer === "CHARACTER" || t.layer === "MOUNT"))
-      .map((t) => { const tp = posOf(t); return { x: tp.x, y: tp.y, r: halfExtent(t, dpi) * 0.75, d: Math.hypot(tp.x - l.x, tp.y - l.y) }; })
+      .map((t) => { const tp = posOf(t), o = tokOutline(t, tp); return { x: tp.x, y: tp.y, r: o.r, pts: o.pts, d: Math.hypot(tp.x - l.x, tp.y - l.y) }; })
       .filter((t) => t.d < l.r + t.r && t.d > t.r).sort((a, b) => a.d - b.d).slice(0, NTOK);
     // O brilho gira com o token. O item gira em torno do canto, então o canto é posto de modo que
     // o centro do brilho caia na luz; o cone vai no referencial do token.
@@ -399,7 +491,7 @@ async function render() {
       ...segUniforms(segs),
       ...tokUniforms(occ),
     ];
-    const occV = occ.map((t) => [R(t.x), R(t.y), R(t.r)]);
+    const occV = occ.map((t) => [R(t.x), R(t.y), R(t.r), ...(t.pts || []).map((q) => [R(q.x), R(q.y)])]);
     const c = Math.cos(rot), s = Math.sin(rot);
     const pos = { x: l.x - l.r * (c - s), y: l.y - l.r * (s + c) };
     const deg = (rot * 180) / Math.PI;
@@ -550,6 +642,145 @@ async function render() {
   for (const g of geo) g.panels.forEach((pn, i) => {
     if (!pn.gone) wallItem(L(`wallv/door/${g.id}${i ? `:${i}` : ""}`), [{ x: pn.hx, y: pn.hy }, { x: pn.ex, y: pn.ey }]);
   });
+}
+
+// ======================================================================
+// 3.0 — névoa e luz próprias: UM efeito (shader) por computador, sem luzes/paredes nativas do Owlbear.
+// O efeito fica preso ao personagem principal (âncora) e o Owlbear passa a posição e o giro dele ao vivo,
+// então visão e lanterna dele andam junto, em tempo real, até arrastando com a ferramenta Mover.
+// ======================================================================
+const WORLD_CELLS = 1000;   // lado do efeito, em células (cobre o mapa inteiro em volta da âncora)
+const brighten = (c) => { const m = Math.max(c.x, c.y, c.z, 0.05); return [c.x / m, c.y / m, c.z / m]; };
+// junta as listas de paredes (cada uma já ordenada por importância), uma de cada vez, até o limite do shader
+function mergeSegs(pools, max) {
+  const out = [], seen = new Set();
+  for (let i = 0; out.length < max; i++) {
+    let any = false;
+    for (const p of pools) {
+      if (i >= p.length) continue;
+      any = true;
+      if (!seen.has(p[i])) { seen.add(p[i]); out.push(p[i]); if (out.length >= max) break; }
+    }
+    if (!any) break;
+  }
+  return out;
+}
+function worldFx(lights, block, wanted) {
+  const who = viewer();
+  const mode = who === null ? 0 : 1;   // 0 = mestre vendo tudo (sem névoa) · 1 = só o que os personagens enxergam
+  const dark = !!settings.dark;
+  const turnDeg = settings.coneTurn || 0, turn = (turnDeg * Math.PI) / 180;
+  // personagens pelos quais este computador enxerga
+  const views = [];
+  if (mode) {
+    for (const it of tokens) {
+      if (!it.visible && role !== "GM") continue;
+      const has = it.metadata[SRC_KEY] !== undefined;
+      const s = normSrc(it.metadata[SRC_KEY], scale);
+      const mine = who === PARTY ? (has && s.owners.length > 0) || [...partyIds].some((pid) => isMine(it, pid))
+        : (has && ownedBy(s, who)) || isMine(it, who);
+      if (!mine) continue;
+      const face = facingOf(it, s);
+      views.push({
+        it, s, P: posOf(it), face,
+        half: s.vision.cone ? (s.vision.angle * Math.PI) / 360 : 0,
+        rv: toPx(s.vision.radius, scale, dpi),
+        rt: halfExtent(it, dpi) + dpi * 0.25,
+      });
+    }
+  }
+  // âncora: personagem do modo Exploração > selecionado > primeiro; mestre vendo tudo: token com luz selecionado
+  let A = views.find((v) => explore?.id === v.it.id) || views.find((v) => selection.includes(v.it.id)) || views[0] || null;
+  if (!A && mode === 0) {
+    const pickId = explore?.id || selection.find((id) => lights.some((l) => l.item === id));
+    const it = pickId && tokens.find((t) => t.id === pickId);
+    if (it) { const s = normSrc(it.metadata[SRC_KEY], scale); A = { it, s, P: posOf(it), face: facingOf(it, s), half: 0, rv: 0, rt: 0 }; }
+  }
+  const usable = lights.filter((l) => l.r > 0);
+  // nada a fazer: sem escuro, sem luzes e nada escondido
+  if (mode === 0 && !dark && !usable.length) return;
+  if (mode === 1 && !dark && !views.length && !block.length) return;
+
+  const C = A ? A.P : (() => {   // centro do efeito sem âncora: meio das paredes/luzes
+    const ps = block.flatMap((q) => [{ x: q.ax, y: q.ay }, { x: q.bx, y: q.by }]).concat(usable.map((l) => ({ x: l.x, y: l.y })));
+    if (!ps.length) return { x: 0, y: 0 };
+    return { x: ps.reduce((a, p) => a + p.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.y, 0) / ps.length };
+  })();
+  const face = A ? A.face : 0, rd = (face * Math.PI) / 180, fwdAbs = rd - Math.PI / 2 + turn;
+  const cs = Math.cos(rd), sn = Math.sin(rd);
+  const extra = views.filter((v) => v !== A)
+    .sort((a, b) => Math.hypot(a.P.x - C.x, a.P.y - C.y) - Math.hypot(b.P.x - C.x, b.P.y - C.y)).slice(0, NVX);
+
+  // luzes: as que andam com a âncora vão no referencial dela (o shader as põe no lugar a cada quadro)
+  const ls = usable.map((l) => {
+    const follow = !!A && l.item === A.it.id;
+    const color = brighten(hexToVec3(l.cfg.color));
+    const intensity = Math.min(2, 0.5 + (Number(l.cfg.intensity) || 0));
+    const base = { r: l.r, color, half: l.cone ? l.cone.half : 0, intensity, anim: ANIM_CODE[l.cfg.anim] ?? 0, seed: l.seed, speed: l.cfg.speed || 1, follow };
+    if (!follow) return { ...base, x: l.x, y: l.y, dir: l.cone ? l.cone.dir : 0, d: Math.hypot(l.x - C.x, l.y - C.y) - l.r };
+    const dx = l.x - C.x, dy = l.y - C.y;
+    return { ...base, x: dx * cs + dy * sn, y: -dx * sn + dy * cs, dir: l.cone ? l.cone.dir - fwdAbs : 0, d: -1e9, wx: l.x, wy: l.y };
+  }).sort((a, b) => a.d - b.d).slice(0, NL);
+
+  // paredes: primeiro as que a âncora vê (primeira parede de cada raio), depois as das luzes e dos outros personagens
+  const pools = [];
+  if (A && mode) pools.push(nearSegs(block, A.P.x, A.P.y, Infinity));
+  for (const v of extra) pools.push(nearSegs(block, v.P.x, v.P.y, Infinity));
+  for (const l of ls) {
+    const x = l.follow ? l.wx : l.x, y = l.follow ? l.wy : l.y;
+    pools.push(nearSegs(block, x, y, l.follow ? l.r * 1.6 : l.r));
+  }
+  if (pools.length > 1 && A && mode) pools.splice(1, 0, pools[0]);   // a visão da âncora conta em dobro
+  const segs = mergeSegs(pools, NSW);
+
+  // tokens que tapam a visão e fazem sombra nas luzes (com o contorno do PNG)
+  const viewIds = new Set(views.map((v) => v.it.id));
+  if (A) viewIds.add(A.it.id);
+  const occ = tokens.filter((t) => t.visible && !viewIds.has(t.id) && (t.layer === "CHARACTER" || t.layer === "MOUNT"))
+    .map((t) => {
+      const tp = posOf(t), o = tokOutline(t, tp);
+      const pts = o.pts?.length >= 3 ? o.pts : Array.from({ length: 8 }, (_, j) => ({ x: tp.x + o.r * Math.cos((j / 8) * Math.PI * 2), y: tp.y + o.r * Math.sin((j / 8) * Math.PI * 2) }));
+      return { pts, d: Math.hypot(tp.x - C.x, tp.y - C.y) };
+    })
+    .filter((t) => t.d < dpi * 40).sort((a, b) => a.d - b.d).slice(0, NOCC);
+
+  const closed = !!A && !!explore?.eyes && explore.id === A.it.id;
+  const uni = worldUniforms({
+    mode, dark, amb: mode === 0 ? 0.45 : 0, fog: [0.055, 0.059, 0.086],
+    pv: !!A && mode === 1, turn, p0: A ? { half: A.half, rv: A.rv, rt: A.rt } : null, closed,
+    vx: extra.map((v) => ({ x: v.P.x, y: v.P.y, half: v.half, fwd: (v.face * Math.PI) / 180 - Math.PI / 2 + turn, rv: v.rv, rt: v.rt })),
+    segs, occ, lights: ls,
+  });
+  const H = dpi * WORLD_CELLS, r = H / 2;
+  const pos = { x: C.x - r * (cs - sn), y: C.y - r * (sn + cs) };
+  const id = L("world");
+  const att = A && explore?.id !== A.it.id ? A.it.id : null;
+  // modo Exploração: a camada do modo põe o efeito no lugar a cada quadro (solto do token)
+  if (A && !att && explore?.id === A.it.id) fxAdd(A.it.id, { id, kind: "gl", r, uni: null });
+  const sval = JSON.stringify(uni.map((u) => u.value).map((v) => (typeof v === "number" ? R(v) : [R(v.x), R(v.y), R(v.z ?? 0)])));
+  wanted.set(id, {
+    // trocar de âncora = item novo (o "preso a" não muda depois de criado)
+    type: att ? `world:${att}` : explore && A && explore.id === A.it.id ? "world-x" : "world",
+    sval, val: JSON.stringify([R(pos.x), R(pos.y), R(face)]) + sval,
+    build: () => {
+      const b = buildEffect().id(id).effectType("STANDALONE").width(H).height(H).position(pos).rotation(face)
+        .sksl(SKSL_WORLD).uniforms(uni).layer("POST_PROCESS");
+      if (att) b.attachedTo(att).disableAttachmentBehavior(["SCALE", "COPY", "VISIBLE"]);
+      return b.locked(true).disableHit(true).build();
+    },
+    patch: (d) => { d.position = pos; d.rotation = face; d.uniforms = uni; },
+  });
+}
+
+async function render() {
+  blinkNext = Infinity;
+  fxNext = new Map();
+  const { animating, geo, cut, block } = geometry();
+  const lights = collectLights();
+  const wanted = new Map();   // id -> { type, val, build(), patch(d) }
+
+  if (settings.engine === "classic") classicFx(lights, geo, cut, block, wanted);
+  else worldFx(lights, block, wanted);
 
   // --- portas (folha que gira / desliza / some) ---
   const th = Math.max(4, dpi * 0.12);
@@ -834,6 +1065,7 @@ async function startScene() {
   live.clear();
   migrateDoors();
   fixCtrlImages();
+  syncFogEngine();
   request();
 }
 
@@ -911,8 +1143,9 @@ OBR.onReady(async () => {
   OBR.party.getPlayers().then(setParty).catch(() => {});
   OBR.party.onChange(setParty);
   watchFogPreview(setView);
-  OBR.scene.items.onChange((items) => { classify(items); checkMoves(); migrateDoors(); fixCtrlImages(); request(); });
-  OBR.scene.onMetadataChange((md) => { settings = normSettings(md[SETTINGS_KEY]); doorMap = md[DOORS_KEY] || {}; groups = md[GROUPS_KEY] || {}; request(); });
+  OBR.scene.items.onChange((items) => { classify(items); checkMoves(); migrateDoors(); fixCtrlImages(); syncFogEngine(); request(); });
+  OBR.scene.fog.onChange?.(() => syncFogEngine());
+  OBR.scene.onMetadataChange((md) => { settings = normSettings(md[SETTINGS_KEY]); doorMap = md[DOORS_KEY] || {}; groups = md[GROUPS_KEY] || {}; syncFogEngine(); request(); });
   OBR.scene.grid.onChange(async (g) => { dpi = g.dpi; scale = await getScale(); request(); });
   OBR.player.onChange((p) => {
     role = p.role; selection = p.selection || [];

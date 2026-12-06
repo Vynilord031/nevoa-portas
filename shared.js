@@ -1,8 +1,8 @@
 import OBR, { buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
-import { WALL_TYPES } from "./core.js?v=295";
+import { WALL_TYPES } from "./core.js?v=300";
 
 export { OBR, buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel };
-export * from "./core.js?v=295";
+export * from "./core.js?v=300";
 
 export const ID = "com.vynilord031.nevoa-portas";
 export const WALL_KEY = `${ID}/wall`;         // (antigo) parede desenhada pela extensão — não é mais usada
@@ -52,6 +52,8 @@ export const SETTINGS_DEFAULTS = {
   coneTurn: 0,       // correção da direção da lanterna (graus), caso o cone do Owlbear aponte para outro lado
   walkSpeed: null,   // modo Exploração: velocidade de caminhada (unidade da cena por segundo) · null = 1,5 m/s (5 ft/s)
   camEdge: true,     // modo Exploração: mouse no canto da tela leva a câmera para lá (e afasta um pouco)
+  dark: false,       // 3.0: mapa no escuro (só as luzes iluminam)
+  engine: "own",     // 3.0: "own" = névoa e luz próprias (um shader) · "classic" = luzes/paredes nativas do Owlbear
 };
 // velocidade de caminhada em unidades da cena por segundo
 export const walkUnits = (s, scale) => (typeof s.walkSpeed === "number" && s.walkSpeed > 0 ? s.walkSpeed : scale.unit === "ft" ? 5 : scale.unit === "m" ? 1.5 : scale.multiplier || 1);
@@ -390,20 +392,27 @@ for (let j = 0; j < NSEG / 2; j++) {
   segCalls += `  if (nseg > ${j * 2 + 1}.5) { vis *= hitSeg(C, P, float2(${b}.y, ${b}.z), float2(${c}.x, ${c}.y)); }\n`;
 }
 
-// Tokens que fazem sombra no brilho (até NTOK por luz): float3 (x, y, raio).
-export const NTOK = 8;
-const tokDecl = Array.from({ length: NTOK }, (_, i) => `uniform float3 tk${i};`).join("\n");
-const tokCalls = Array.from({ length: NTOK }, (_, i) => `  if (ntk > ${i}.5) { vis *= hitTok(C, P, tk${i}); }`).join("\n");
+// Tokens que fazem sombra no brilho (até NTOK por luz), cada um com o CONTORNO do desenho (PNG): até NTP pontos
+// de um polígono convexo tirado da transparência da imagem. A sombra sai com o formato do token, não um círculo.
+export const NTOK = 8, NTP = 8;
+const tokDecl = Array.from({ length: NTOK }, (_, i) =>
+  Array.from({ length: NTP }, (_, j) => `uniform float2 tp${i}_${j};`).join("\n")).join("\n");
+const tokCalls = Array.from({ length: NTOK }, (_, i) =>
+  `  if (ntk > ${i}.5) { vis *= tokVis(C, P, ${Array.from({ length: NTP }, (_, j) => `tp${i}_${j}`).join(", ")}); }`).join("\n");
+// list: [{ x, y, r, pts: [{x,y}...] }] (pts em volta do token, no mapa). Sem pts: octógono do raio r.
 export function tokUniforms(list) {
   const out = [{ name: "ntk", value: Math.min(NTOK, list.length) }];
-  for (let i = 0; i < NTOK; i++) { const t = list[i]; out.push({ name: `tk${i}`, value: t ? { x: t.x, y: t.y, z: t.r } : { x: 0, y: 0, z: 0 } }); }
+  for (let i = 0; i < NTOK; i++) {
+    const t = list[i];
+    let pts = t?.pts?.length >= 3 ? t.pts.slice(0, NTP) : t ? Array.from({ length: NTP }, (_, j) => ({ x: t.x + t.r * Math.cos((j / NTP) * Math.PI * 2), y: t.y + t.r * Math.sin((j / NTP) * Math.PI * 2) })) : [];
+    while (pts.length && pts.length < NTP) pts = pts.concat([pts[pts.length - 1]]);   // repete o último (aresta nula)
+    for (let j = 0; j < NTP; j++) out.push({ name: `tp${i}_${j}`, value: pts[j] ? { x: pts[j].x, y: pts[j].y } : { x: 0, y: 0 } });
+  }
   return out;
 }
-
 export const SKSL_LIGHT = `
 uniform float2 size;
 uniform float time;
-uniform float3x3 model;
 uniform float3 color;
 uniform float intensity;
 uniform float coneHalf;
@@ -432,17 +441,24 @@ float lightK(float T) {
   return 0.85 + 0.15 * noise1(T * 3.0 + seed);
 }
 
-// Token (círculo O, raio r) entre a luz C e o ponto P: sombra suave atrás dele. O próprio token fica aceso.
-float hitTok(float2 C, float2 P, float3 t) {
-  float2 O = t.xy;
-  float r = t.z;
-  if (length(P - O) < r || length(C - O) < r) return 1.0;
+// 1 se o segmento C->P cruza a aresta A-B (u no intervalo [0,1) para um vértice não contar duas vezes).
+float crossE(float2 C, float2 P, float2 A, float2 B) {
   float2 d = P - C;
-  float k = clamp(dot(O - C, d) / max(dot(d, d), 1e-6), 0.0, 1.0);
-  float dist = length(C + d * k - O);
-  return smoothstep(r * 0.7, r, dist);
+  float2 e = B - A;
+  float den = d.x * e.y - d.y * e.x;
+  if (abs(den) < 1e-6) return 0.0;
+  float2 q = A - C;
+  float t = (q.x * e.y - q.y * e.x) / den;
+  float u = (q.x * d.y - q.y * d.x) / den;
+  return (t > 0.0 && t < 1.0 && u >= 0.0 && u < 1.0) ? 1.0 : 0.0;
 }
-
+// Token (polígono convexo) entre a luz C e o ponto P. O raio de luz até P cruza o contorno:
+// 0 vezes = livre; 1 vez = P está DENTRO do token (o próprio token fica aceso); 2 vezes = P está atrás (sombra).
+float tokVis(float2 C, float2 P, float2 a, float2 b, float2 c, float2 d, float2 e, float2 f, float2 g, float2 h) {
+  float n = crossE(C, P, a, b) + crossE(C, P, b, c) + crossE(C, P, c, d) + crossE(C, P, d, e)
+          + crossE(C, P, e, f) + crossE(C, P, f, g) + crossE(C, P, g, h) + crossE(C, P, h, a);
+  return n > 1.5 ? 0.0 : 1.0;
+}
 // 0 se o segmento C->P cruza a parede A-B (sombra), 1 se não.
 float hitSeg(float2 C, float2 P, float2 A, float2 B) {
   float2 d = P - C;
@@ -455,31 +471,14 @@ float hitSeg(float2 C, float2 P, float2 A, float2 B) {
   return (t > 0.0005 && t < 0.9995 && u >= 0.0 && u <= 1.0) ? 0.0 : 1.0;
 }
 
-// Ponto do brilho (coordenada local) -> mapa. Base segura: centro da luz (org) e giro (rot), que a extensão
-// manda. Testado na sala real: a matriz "model" do Owlbear NÃO estava no formato que o shader supunha
-// (as paredes iam para o lugar errado e a cor vazava). Agora a matriz só é usada se passar na conferência:
-// leva o centro para perto de org e mantém a escala 1:1 (transformação rígida). Senão, vale org/rot.
+// Ponto do brilho (coordenada local) -> mapa, pelo centro da luz (org) e giro (rot) que a extensão manda.
+// Testado no Skia (o motor do Owlbear) com as paredes reais da sala. A matriz "model" do Owlbear não é usada:
+// na sala real ela deslocava as sombras.
 float2 viaOrg(float2 c) {
   float2 l = c - size * 0.5;
   float cs = cos(rot), sn = sin(rot);
   return org + float2(l.x * cs - l.y * sn, l.x * sn + l.y * cs);
 }
-float2 viaM(float2 c, float mode) {
-  float3 h = float3(c, 1.0);
-  return mode < 1.5 ? (model * h).xy : (h * model).xy;
-}
-float okM(float mode) {
-  float2 m0 = viaM(size * 0.5, mode);
-  float2 mx = viaM(size * 0.5 + float2(100.0, 0.0), mode);
-  float2 my = viaM(size * 0.5 + float2(0.0, 100.0), mode);
-  float near = step(length(m0 - org), size.x * 0.5);
-  float rigid = step(abs(length(mx - m0) - 100.0), 2.0) * step(abs(length(my - m0) - 100.0), 2.0);
-  return near * rigid;
-}
-float2 toWorldM(float2 c, float mode) {
-  return mode < 0.5 ? viaOrg(c) : viaM(c, mode);
-}
-
 half4 main(float2 coord) {
   float2 p = (coord / size - 0.5) * 2.0;
   float d = length(p);
@@ -493,10 +492,8 @@ half4 main(float2 coord) {
   }
   float glow = pow(1.0 - d, 1.6) * cone;
   if (glow <= 0.002) return half4(0.0);
-  float mode = 0.0;
-  if (okM(1.0) > 0.5) mode = 1.0; else if (okM(2.0) > 0.5) mode = 2.0;
-  float2 C = toWorldM(size * 0.5, mode);
-  float2 P = toWorldM(coord, mode);
+  float2 C = viaOrg(size * 0.5);
+  float2 P = viaOrg(coord);
   float vis = 1.0;
 ${segCalls}
 ${tokCalls}
