@@ -7,9 +7,9 @@ import {
   DOOR_COLORS, isSwingLike, PARTY, FOG_TOOL,
   seedOf, flashOrigin, hexToVec3, SKSL_LIGHT, segUniforms, tokUniforms, NTOK, NSEG, ANIM_CODE,
   AIM_LIVE, blockedMoveC, GROUPS_KEY, CTRL_KEY, normCtrl, normGroup, srcLit, blinkState, doorGroup, toggleGroup, isMine, fixCtrlImage,
-} from "./shared.js?v=292";
-import { setupTools, setupMenus, resetTools } from "./tools.js?v=292";
-import { setupExplore, exploreGeoChanged } from "./explore.js?v=292";
+} from "./shared.js?v=293";
+import { setupTools, setupMenus, resetTools } from "./tools.js?v=293";
+import { setupExplore, exploreGeoChanged } from "./explore.js?v=293";
 
 // ======================================================================
 // Estado local. A névoa é a do próprio Owlbear. A extensão cria, só neste computador:
@@ -100,11 +100,14 @@ async function pumpFast() {
   finally { fastBusy = false; }
 }
 // Este computador, no modo Exploração: posição e mira novas (vêm da camada a cada quadro).
+let renderPose = null;        // onde o personagem estava no último redesenho
 function setPose(id, pos, rel) {
   livePose = { id, x: pos.x, y: pos.y };
   liveAim.set(id, { rel, t: performance.now() });
   const it = tokens.find((t) => t.id === id);
   if (it) fastPose(id, pos, (it.rotation || 0) + rel);
+  // andou bastante: redesenha, para o brilho pegar as paredes do lugar novo (senão a cor vazava pela parede)
+  if (!renderPose || Math.hypot(pos.x - renderPose.x, pos.y - renderPose.y) > dpi * 1.5) { renderPose = { x: pos.x, y: pos.y }; request(); }
   aimPending = { id, rel: Math.round(rel * 10) / 10 };
   const now = Date.now();
   if (now - aimSent >= 80) flushAim();
@@ -378,7 +381,7 @@ async function render() {
     const segs = nearSegs(block, l.x, l.y, l.fixed ? l.r : l.r * 1.6);
     // tokens no caminho da luz fazem sombra no brilho (menos o próprio token que carrega a luz)
     const occ = tokens.filter((t) => t.visible && t.id !== l.item && (t.layer === "CHARACTER" || t.layer === "MOUNT"))
-      .map((t) => ({ x: t.position.x, y: t.position.y, r: halfExtent(t, dpi) * 0.75, d: Math.hypot(t.position.x - l.x, t.position.y - l.y) }))
+      .map((t) => { const tp = posOf(t); return { x: tp.x, y: tp.y, r: halfExtent(t, dpi) * 0.75, d: Math.hypot(tp.x - l.x, tp.y - l.y) }; })
       .filter((t) => t.d < l.r + t.r && t.d > t.r).sort((a, b) => a.d - b.d).slice(0, NTOK);
     // O brilho gira com o token. O item gira em torno do canto, então o canto é posto de modo que
     // o centro do brilho caia na luz; o cone vai no referencial do token.
@@ -502,10 +505,10 @@ async function render() {
       if (ts && (ownedBy(ts, who) || ((ts.light.on || ts.flash.on) && srcLit(ts, groups)))) continue;
       if (isMine(t, who)) continue;
       let v = null, vd = Infinity;   // personagem do jogador mais perto deste token
-      for (const m of mineToks) { const d = Math.hypot(m.position.x - t.position.x, m.position.y - t.position.y); if (d < vd) { vd = d; v = m; } }
+      for (const m of mineToks) { const mp = posOf(m), d = Math.hypot(mp.x - t.position.x, mp.y - t.position.y); if (d < vd) { vd = d; v = mp; } }
       const h = halfExtent(t, dpi) * 0.7;
       if (!v || vd < h * 1.5 || vd > dpi * 40) continue;
-      const ux = (t.position.x - v.position.x) / vd, uy = (t.position.y - v.position.y) / vd;
+      const ux = (t.position.x - v.x) / vd, uy = (t.position.y - v.y) / vd;
       const p1 = { x: t.position.x - uy * h, y: t.position.y + ux * h }, p2 = { x: t.position.x + uy * h, y: t.position.y - ux * h };
       tokWall(L(`wallv/tok/${t.id}`), [p1, p2]);
     }
@@ -695,6 +698,12 @@ async function render() {
 
   await applyLocal(wanted);
   aimFx = fxNext;
+  // modo Exploração: põe as luzes do personagem na pose mais nova (pode ter andado durante o redesenho)
+  if (explore && livePose && livePose.id === explore.id) {
+    const it = tokens.find((t) => t.id === explore.id), lv = liveAim.get(explore.id);
+    if (it) fastPose(explore.id, livePose, (it.rotation || 0) + (lv ? lv.rel : 0));
+    renderPose = { x: livePose.x, y: livePose.y };
+  }
   // paredes/portas mudaram: a camada do modo Exploração atualiza a colisão
   const bsig = block.map((q) => `${R(q.ax)},${R(q.ay)},${R(q.bx)},${R(q.by)}`).join(";") + JSON.stringify([settings.collide, settings.walkSpeed, settings.coneTurn, settings.camEdge]);
   if (bsig !== lastBlockSig) { lastBlockSig = bsig; exploreGeoChanged(); }
@@ -720,6 +729,11 @@ async function applyLocal(wanted) {
     const h = have.get(id);
     const sv = w.sval ?? w.val;
     if (!h) { add.push(w.build()); have.set(id, { type: w.type, val: w.val, sval: sv }); }
+    // luz do personagem no modo Exploração: posição e giro são do caminho rápido (quadro a quadro);
+    // o redesenho não mexe neles (senão a luz voltava para uma posição velha e dava "tranco")
+    else if (w.type.endsWith("-x")) {
+      if (sv !== h.sval) { full.set(id, w.patch); h.val = w.val; h.sval = sv; }
+    }
     else if (w.val !== h.val) {
       (sv === h.sval ? fast : full).set(id, w.patch);
       h.val = w.val; h.sval = sv;

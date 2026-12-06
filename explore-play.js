@@ -5,7 +5,7 @@
 import {
   OBR, EXPLORE_MSG, SRC_KEY, walkUnits, toPx,
   walkBlocked, walkStep, aimRotation, norm360, turnToward, edgePush, quantZ,
-} from "./shared.js?v=292";
+} from "./shared.js?v=293";
 
 const pad = document.getElementById("pad");
 const send = (d) => OBR.broadcast.sendMessage(EXPLORE_MSG, d, { destination: "LOCAL" }).catch(() => {});
@@ -18,7 +18,7 @@ let inter = null;        // interação ao vivo do Owlbear (os outros veem o tok
 let vp = null;           // câmera: tela = mundo * z + p  ({ p, z, ok })
 let cam = null, base = 1, look = { x: 0, y: 0 }, camBusy = false, zoomUntil = 0, vw = innerWidth, vh = innerHeight;
 let scr = null;          // mouse na tela
-let last = 0, lastCommit = 0, lastPose = 0, lastHover = 0, dirty = false, aimDirty = false;
+let last = 0, lastCommit = 0, lastPose = 0, lastHover = 0, lastAct = 0, dirty = false, aimDirty = false, commitBusy = false;
 let drag = null;         // { x, y, moved }
 
 const toWorld = (s) => ({ x: (s.x - vp.p.x) / vp.z, y: (s.y - vp.p.y) / vp.z });
@@ -97,8 +97,10 @@ function frame(now) {
   }
   // mouse sobre portas (cursor de mãozinha)
   if (scr && !drag && now - lastHover > 70) { lastHover = now; const w = toWorld(scr); send({ t: "hover", x: w.x, y: w.y }); }
-  // grava (todos veem as luzes no lugar) de tempos em tempos e logo que para
-  if ((dirty || aimDirty) && (now - lastCommit > 300 || (!moved && !(mx || my) && now - lastCommit > 150))) commit(now);
+  // grava na cena só quando para (ou a cada 1,5 s andando): gravar redesenha tudo em todos os computadores
+  // e era o que dava os "trancos". Enquanto anda, os outros veem pelo movimento ao vivo do Owlbear.
+  if (moved || aimTurned) lastAct = now;
+  if ((dirty || aimDirty) && !commitBusy && (now - lastCommit > 1500 || now - lastAct > 180)) commit(now);
 
   camera(dt, now);
   requestAnimationFrame(frame);
@@ -108,7 +110,7 @@ async function commit(now = performance.now()) {
   if (!G) return;
   lastCommit = now;
   const p = { x: pos.x, y: pos.y }, withAim = aimDirty && G.hasSrc, a = aim;
-  dirty = false; aimDirty = false;
+  dirty = false; aimDirty = false; commitBusy = true;
   try {
     await OBR.scene.items.updateItems([G.tok], (ds) => {
       for (const d of ds) {
@@ -117,11 +119,12 @@ async function commit(now = performance.now()) {
       }
     });
   } catch (e) { console.warn("[Névoa] exploração: gravar", e); }
+  finally { commitBusy = false; }
 }
 
 // ---------------------------------------------------------------- câmera
 function camera(dt, now) {
-  if (!vp || !vp.ok || camBusy || !cam) return;
+  if (!vp || !vp.ok || !cam) return;
   let ex = 0, ey = 0;
   if (scr && G.settings.camEdge !== false) {
     ex = edgePush((scr.x - vw / 2) / (vw / 2));
@@ -129,12 +132,12 @@ function camera(dt, now) {
   }
   const push = Math.max(Math.abs(ex), Math.abs(ey));
   const reach = Math.min(Math.min(vw, vh) * 0.45 / base, G.dpi * 12);
-  const kl = 1 - Math.exp(-dt * 3), kf = 1 - Math.exp(-dt * 16);
+  const kl = 1 - Math.exp(-dt * 3);
   look.x += (ex * reach - look.x) * kl;
   look.y += (ey * reach - look.y) * kl;
   const cx = pos.x + look.x, cy = pos.y + look.y;
   const tz = quantZ(base * (1 - 0.28 * push));
-  if (now < zoomUntil) return;
+  if (now < zoomUntil || camBusy) return;
   if (Math.abs(tz - vp.z) / vp.z > 0.01) {
     // zoom e posição juntos, numa animação só do Owlbear (sem tremer)
     const p = { x: vw / 2 - cx * tz, y: vh / 2 - cy * tz };
@@ -145,13 +148,14 @@ function camera(dt, now) {
     OBR.viewport.animateTo({ position: p, scale: tz }).catch(() => {}).finally(() => { camBusy = false; });
     return;
   }
-  const nx = cam.x + (cx - cam.x) * kf, ny = cam.y + (cy - cam.y) * kf;
-  if (Math.abs(nx - cam.x) * vp.z <= 0.15 && Math.abs(ny - cam.y) * vp.z <= 0.15) return;
+  // a câmera fica colada no personagem (sem atraso); só o deslocamento para a borda é suave.
+  // Manda todo quadro, sem esperar a resposta do Owlbear (esperar fazia a câmera andar aos pulos).
+  const nx = cx, ny = cy;
+  if (Math.abs(nx - cam.x) * vp.z <= 0.1 && Math.abs(ny - cam.y) * vp.z <= 0.1) return;
   cam = { x: nx, y: ny };
-  const p = { x: vw / 2 - nx * vp.z, y: vh / 2 - ny * vp.z };
+  const p = { x: Math.round((vw / 2 - nx * vp.z) * 100) / 100, y: Math.round((vh / 2 - ny * vp.z) * 100) / 100 };
   vp = { ...vp, p };
-  camBusy = true;
-  OBR.viewport.setPosition(p).catch(() => {}).finally(() => { camBusy = false; });
+  OBR.viewport.setPosition(p).catch(() => {});
 }
 
 // ---------------------------------------------------------------- entrada (teclado e mouse ficam aqui)

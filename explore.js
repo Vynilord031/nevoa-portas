@@ -8,8 +8,8 @@ import {
   OBR, buildLabel,
   ID, EXPLORE_TOOL, MODE_EXPLORE, EXPLORE_MSG, EXPLORE_SKIP, SRC_KEY, CTRL_KEY,
   isMine, ownedBy, normSrc, normCtrl, normGroup, halfExtent, reachUnits, toPx, distToSeg,
-} from "./shared.js?v=292";
-import { doorAt, doorAction, useCtrl, startHand, moveHand, endHand, handReach, clickUse, ctrlAt } from "./tools.js?v=292";
+} from "./shared.js?v=293";
+import { doorAt, doorAction, useCtrl, startHand, moveHand, endHand, handReach, clickUse, ctrlAt } from "./tools.js?v=293";
 
 const INTRO_ID = `${ID}/explore-intro`;
 const PLAY_ID = `${ID}/explore-play`;
@@ -92,7 +92,7 @@ async function enter(tok) {
     A.setExplore({ id: tok.id });
     OBR.action.close().catch(() => {});   // painel fechado: mais tela para o jogo
     // a camada pede os dados ("ready") quando carregar
-    await OBR.modal.open({ id: PLAY_ID, url: url("explore-play.html?v=292"), fullScreen: true, hideBackdrop: true, hidePaper: true });
+    await OBR.modal.open({ id: PLAY_ID, url: url("explore-play.html?v=293"), fullScreen: true, hideBackdrop: true, hidePaper: true });
     clearInterval(X.timer);
     X.timer = setInterval(() => { if (X.on) updatePrompt(); }, 100);
   } catch (e) { console.warn("[Névoa] exploração: camada", e); }
@@ -294,7 +294,7 @@ export async function setupExplore(getState, actions) {
       let skip = false;
       try { skip = localStorage.getItem(EXPLORE_SKIP) === "1"; } catch {}
       if (skip) return true;
-      OBR.modal.open({ id: INTRO_ID, url: url("explore-intro.html?v=292"), width: 460, height: 520 }).catch(() => {});
+      OBR.modal.open({ id: INTRO_ID, url: url("explore-intro.html?v=293"), width: 460, height: 520 }).catch(() => {});
       return false;
     },
   });

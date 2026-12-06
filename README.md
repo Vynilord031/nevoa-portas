@@ -1,5 +1,10 @@
 # Névoa & Portas v2.3
 
+## Correções da v2.9.3 (Modo Exploração sem trancos)
+- A posição só é gravada na cena quando o personagem para (ou a cada 1,5 s andando). Antes gravava 3 vezes por segundo e cada gravação redesenhava tudo em todos os computadores: era isso que dava os trancos.
+- As luzes do personagem não "voltam" mais para uma posição velha durante um redesenho (lanterna e visão ficam firmes enquanto anda).
+- O brilho colorido pega as paredes do lugar novo enquanto você anda (antes podia vazar pela parede até gravar a posição).
+- A câmera fica colada no personagem e é atualizada a cada quadro, sem andar aos pulos.
 ## Correções da v2.9.2 (Modo Exploração mais rápido)
 - O andar (WASD), a mira e a câmera agora rodam direto na tela do jogador, a cada quadro: resposta imediata, sem tecla "presa" e sem o token continuar andando depois de soltar.
 - A lanterna, o brilho e a visão do seu personagem acompanham você em tempo real enquanto anda e mira (os outros jogadores veem a mira atualizada também).

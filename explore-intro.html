@@ -39,7 +39,7 @@
   <div class="btns"><button id="cancel">Cancelar</button><button id="go">Entrar</button></div>
 </div>
 <script type="module">
-  import { OBR, ID, EXPLORE_MSG, EXPLORE_SKIP } from "./shared.js?v=292";
+  import { OBR, ID, EXPLORE_MSG, EXPLORE_SKIP } from "./shared.js?v=293";
   const close = () => OBR.modal.close(`${ID}/explore-intro`).catch(() => {});
   OBR.onReady(() => {
     document.getElementById("cancel").onclick = close;

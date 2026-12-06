@@ -3,8 +3,8 @@ import {
   normSettings, normSrc, normDoor, isMine, doorEndsOf, reachDistance, requestDoor, VIEW_KEY, DOORS_KEY,
   GROUPS_KEY, CTRL_KINDS, normGroup, toggleGroup, editGroups, createCtrl, PARTY,
   TOOL_ID, MODE_DOOR, MODE_LINK, FOG_TOOL, SEL_DOOR, walkUnits, EXPLORE_MSG, EXPLORE_SKIP, ID,
-} from "./shared.js?v=292";
-import { mountEditor, variantGrid } from "./editor.js?v=292";
+} from "./shared.js?v=293";
+import { mountEditor, variantGrid } from "./editor.js?v=293";
 
 const $ = (id) => document.getElementById(id);
 const isSrc = (i) => i.metadata[SRC_KEY] !== undefined;
@@ -191,7 +191,7 @@ async function openExplore() {
   let skip = false;
   try { skip = localStorage.getItem(EXPLORE_SKIP) === "1"; } catch {}
   if (skip) return OBR.broadcast.sendMessage(EXPLORE_MSG, { t: "go" }, { destination: "LOCAL" }).catch(() => {});
-  return OBR.modal.open({ id: `${ID}/explore-intro`, url: new URL("explore-intro.html?v=292", import.meta.url).href, width: 460, height: 500 }).catch(() => {});
+  return OBR.modal.open({ id: `${ID}/explore-intro`, url: new URL("explore-intro.html?v=293", import.meta.url).href, width: 460, height: 500 }).catch(() => {});
 }
 
 let setTimer = null, setPatch = {};

@@ -1,8 +1,8 @@
 import OBR, { buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
-import { WALL_TYPES } from "./core.js?v=292";
+import { WALL_TYPES } from "./core.js?v=293";
 
 export { OBR, buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel };
-export * from "./core.js?v=292";
+export * from "./core.js?v=293";
 
 export const ID = "com.vynilord031.nevoa-portas";
 export const WALL_KEY = `${ID}/wall`;         // (antigo) parede desenhada pela extensão — não é mais usada
