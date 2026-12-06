@@ -1,8 +1,8 @@
 import OBR, { buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3/+esm";
-import { WALL_TYPES } from "./core.js?v=293";
+import { WALL_TYPES } from "./core.js?v=294";
 
 export { OBR, buildPath, buildEffect, buildShape, buildCurve, buildLight, buildWall, buildPointer, buildImage, buildLabel };
-export * from "./core.js?v=293";
+export * from "./core.js?v=294";
 
 export const ID = "com.vynilord031.nevoa-portas";
 export const WALL_KEY = `${ID}/wall`;         // (antigo) parede desenhada pela extensão — não é mais usada
@@ -455,13 +455,29 @@ float hitSeg(float2 C, float2 P, float2 A, float2 B) {
   return (t > 0.0005 && t < 0.9995 && u >= 0.0 && u <= 1.0) ? 0.0 : 1.0;
 }
 
-float2 toWorld(float2 c) {
-  float det = model[0][0] * model[1][1] - model[0][1] * model[1][0];
-  if (abs(det) > 1e-9) return (model * float3(c, 1.0)).xy;
-  // sem matriz: usa a posição gravada (atualiza ao soltar o token)
+// Ponto do brilho (coordenada local) -> mapa. Base segura: centro da luz (org) e giro (rot), que a extensão
+// manda. Testado na sala real: a matriz "model" do Owlbear NÃO estava no formato que o shader supunha
+// (as paredes iam para o lugar errado e a cor vazava). Agora a matriz só é usada se passar na conferência:
+// leva o centro para perto de org e mantém a escala 1:1 (transformação rígida). Senão, vale org/rot.
+float2 viaOrg(float2 c) {
   float2 l = c - size * 0.5;
   float cs = cos(rot), sn = sin(rot);
   return org + float2(l.x * cs - l.y * sn, l.x * sn + l.y * cs);
+}
+float2 viaM(float2 c, float mode) {
+  float3 h = float3(c, 1.0);
+  return mode < 1.5 ? (model * h).xy : (h * model).xy;
+}
+float okM(float mode) {
+  float2 m0 = viaM(size * 0.5, mode);
+  float2 mx = viaM(size * 0.5 + float2(100.0, 0.0), mode);
+  float2 my = viaM(size * 0.5 + float2(0.0, 100.0), mode);
+  float near = step(length(m0 - org), size.x * 0.5);
+  float rigid = step(abs(length(mx - m0) - 100.0), 2.0) * step(abs(length(my - m0) - 100.0), 2.0);
+  return near * rigid;
+}
+float2 toWorldM(float2 c, float mode) {
+  return mode < 0.5 ? viaOrg(c) : viaM(c, mode);
 }
 
 half4 main(float2 coord) {
@@ -477,8 +493,10 @@ half4 main(float2 coord) {
   }
   float glow = pow(1.0 - d, 1.6) * cone;
   if (glow <= 0.002) return half4(0.0);
-  float2 C = toWorld(size * 0.5);
-  float2 P = toWorld(coord);
+  float mode = 0.0;
+  if (okM(1.0) > 0.5) mode = 1.0; else if (okM(2.0) > 0.5) mode = 2.0;
+  float2 C = toWorldM(size * 0.5, mode);
+  float2 P = toWorldM(coord, mode);
   float vis = 1.0;
 ${segCalls}
 ${tokCalls}

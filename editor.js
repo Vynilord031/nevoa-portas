@@ -6,7 +6,7 @@ import {
   SEL_DOOR, DOORS_KEY, editDoors,
   GROUPS_KEY, CTRL_KEY, CTRL_KINDS, normCtrl, normGroup, editGroups, toggleGroup, newGroup, linkCtrl,
   CTRL_VARIANTS, ctrlImage, setCtrlVariant,
-} from "./shared.js?v=293";
+} from "./shared.js?v=294";
 
 const isSrc = (i) => i.metadata[SRC_KEY] !== undefined;
 const isCtrl = (i) => i.metadata[CTRL_KEY] !== undefined;

@@ -1,5 +1,10 @@
 # Névoa & Portas v2.3
 
+## Correções da v2.9.4 (cor que vazava pela parede + luz em tempo real)
+- **Cor/intensidade do brilho refeita:** testado na sala real, a parede estava na lista do brilho, mas o shader convertia a posição com a matriz do Owlbear num formato errado, e as paredes iam parar no lugar errado (a cor atravessava tudo). Agora o brilho usa o mesmo centro e giro da luz; a matriz do Owlbear só é usada se passar numa conferência. Conferido no Skia (o mesmo motor do Owlbear): a cor para na parede.
+- **Modo Exploração:** a lanterna, o brilho, a visão e a máscara do cone agora são movidos pela própria camada do modo, no mesmo quadro do token e da câmera (antes davam uma volta pelo background e chegavam atrasados).
+- Toque rápido numa tecla (W/A/S/D) não se perde mais.
+- A mira vai aos outros jogadores a cada 50 ms (antes 80 ms).
 ## Correções da v2.9.3 (Modo Exploração sem trancos)
 - A posição só é gravada na cena quando o personagem para (ou a cada 1,5 s andando). Antes gravava 3 vezes por segundo e cada gravação redesenhava tudo em todos os computadores: era isso que dava os trancos.
 - As luzes do personagem não "voltam" mais para uma posição velha durante um redesenho (lanterna e visão ficam firmes enquanto anda).

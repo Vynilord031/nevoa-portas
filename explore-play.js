@@ -4,8 +4,8 @@
 // a cada quadro da tela. O resto (E, F, R, portas, luzes) fica no background, que recebe mensagens daqui.
 import {
   OBR, EXPLORE_MSG, SRC_KEY, walkUnits, toPx,
-  walkBlocked, walkStep, aimRotation, norm360, turnToward, edgePush, quantZ,
-} from "./shared.js?v=293";
+  walkBlocked, walkStep, aimRotation, norm360, turnToward, edgePush, quantZ, flashOrigin,
+} from "./shared.js?v=294";
 
 const pad = document.getElementById("pad");
 const send = (d) => OBR.broadcast.sendMessage(EXPLORE_MSG, d, { destination: "LOCAL" }).catch(() => {});
@@ -20,6 +20,57 @@ let cam = null, base = 1, look = { x: 0, y: 0 }, camBusy = false, zoomUntil = 0,
 let scr = null;          // mouse na tela
 let last = 0, lastCommit = 0, lastPose = 0, lastHover = 0, lastAct = 0, dirty = false, aimDirty = false, commitBusy = false;
 let drag = null;         // { x, y, moved }
+const tapped = new Set(); // tecla apertada e solta entre dois quadros: anda ao menos um quadro
+
+// ---------------------------------------------------------------- luzes do personagem, aqui mesmo
+// Lanterna, brilho, visão e máscara do cone andam e giram no MESMO quadro do token e da câmera
+// (antes passavam pelo background e chegavam atrasadas). Uma atualização por vez; vale sempre a mais nova.
+let FX = { list: [], turn: 0 };
+let lightWant = null, lightBusy = false, glowWant = null, glowBusy = false;
+function placeLights(P, face) {
+  if (!FX.list.length) return;
+  const rad = (face * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
+  const fast = new Map(), glow = new Map();
+  for (const f of FX.list) {
+    if (f.kind === "gl" || f.kind === "gf") {
+      const o = f.kind === "gf" ? flashOrigin({ position: P, rotation: face }, f.fpos, f.ext) : P;
+      const pos = { x: o.x - f.r * (c - s), y: o.y - f.r * (s + c) };
+      if (f.uni) {
+        // o brilho calcula as sombras das paredes a partir do centro (org) e do giro (rot): vão juntos
+        const uni = f.uni.map((u) => (u.name === "org" ? { name: "org", value: { x: o.x, y: o.y } } : u.name === "rot" ? { name: "rot", value: rad } : u));
+        glow.set(f.id, (d) => { d.position = pos; d.rotation = face; d.uniforms = uni; });
+      } else fast.set(f.id, (d) => { d.position = pos; d.rotation = face; });
+    } else if (f.kind === "see") {
+      const o = f.flash ? flashOrigin({ position: P, rotation: face }, f.fpos, f.ext) : P;
+      const rot = face + (f.turn ? FX.turn : 0);
+      fast.set(f.id, (d) => { d.position = { x: o.x, y: o.y }; d.rotation = rot; });
+    } else if (f.kind === "mask") {
+      fast.set(f.id, (d) => { d.position = { x: P.x, y: P.y }; d.rotation = face; });
+    }
+  }
+  if (fast.size) { lightWant = fast; pumpLights(); }
+  if (glow.size) { glowWant = glow; pumpGlow(); }
+}
+async function pumpLights() {
+  if (lightBusy) return;
+  lightBusy = true;
+  try {
+    while (lightWant) {
+      const w = lightWant; lightWant = null;
+      await OBR.scene.local.updateItems([...w.keys()], (ds) => { for (const d of ds) w.get(d.id)?.(d); }, true);
+    }
+  } catch {} finally { lightBusy = false; }
+}
+async function pumpGlow() {
+  if (glowBusy) return;
+  glowBusy = true;
+  try {
+    while (glowWant) {
+      const w = glowWant; glowWant = null;
+      await OBR.scene.local.updateItems([...w.keys()], (ds) => { for (const d of ds) w.get(d.id)?.(d); });
+    }
+  } catch {} finally { glowBusy = false; }
+}
 
 const toWorld = (s) => ({ x: (s.x - vp.p.x) / vp.z, y: (s.y - vp.p.y) / vp.z });
 
@@ -65,7 +116,8 @@ function frame(now) {
 
   // andar
   let mx = 0, my = 0;
-  if (!eyes) for (const k of keys) { const v = MOVE[k]; if (v) { mx += v[0]; my += v[1]; } }
+  if (!eyes) for (const k of new Set([...keys, ...tapped])) { const v = MOVE[k]; if (v) { mx += v[0]; my += v[1]; } }
+  tapped.clear();
   let moved = false;
   if (mx || my) {
     const len = Math.hypot(mx, my);
@@ -91,6 +143,7 @@ function frame(now) {
     }
   }
   // posição e mira para o background pôr a lanterna e a visão no lugar, neste quadro
+  if (moved || aimTurned) placeLights(pos, aim);
   if ((moved || aimTurned) && now - lastPose > 15) {
     lastPose = now;
     send({ t: "pose", x: pos.x, y: pos.y, rel: Math.round(norm360(aim - (G.rot || 0)) * 10) / 10 });
@@ -162,7 +215,7 @@ function camera(dt, now) {
 const GAME = /^(Key[A-Z]|Arrow|Shift|Space|Escape|Tab|Digit)/;
 addEventListener("keydown", (e) => {
   if (GAME.test(e.code)) e.preventDefault();
-  if (MOVE[e.code] || e.code === "ShiftLeft" || e.code === "ShiftRight") { keys.add(e.code); return; }
+  if (MOVE[e.code] || e.code === "ShiftLeft" || e.code === "ShiftRight") { keys.add(e.code); tapped.add(e.code); return; }
   if (e.repeat) return;
   if (["KeyE", "KeyF", "KeyR", "Escape"].includes(e.code)) send({ t: "key", code: e.code });
 }, true);
@@ -207,6 +260,7 @@ OBR.onReady(() => {
     if (d.t === "init" && !G) start(d);
     else if (d.t === "geo" && G) { G.segs = d.segs; if (d.settings) G.settings = d.settings; }
     else if (d.t === "cursor") pad.style.cursor = d.c || "crosshair";
+    else if (d.t === "fx") { FX = { list: Array.isArray(d.list) ? d.list : [], turn: d.turn || 0 }; if (pos) placeLights(pos, aim); }
     else if (d.t === "eyes") { eyes = !!d.on; if (eyes) keys.clear(); document.body.classList.toggle("closed", eyes); }
     else if (d.t === "bye") {
       if (bye) return;

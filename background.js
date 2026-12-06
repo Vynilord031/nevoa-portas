@@ -7,9 +7,9 @@ import {
   DOOR_COLORS, isSwingLike, PARTY, FOG_TOOL,
   seedOf, flashOrigin, hexToVec3, SKSL_LIGHT, segUniforms, tokUniforms, NTOK, NSEG, ANIM_CODE,
   AIM_LIVE, blockedMoveC, GROUPS_KEY, CTRL_KEY, normCtrl, normGroup, srcLit, blinkState, doorGroup, toggleGroup, isMine, fixCtrlImage,
-} from "./shared.js?v=293";
-import { setupTools, setupMenus, resetTools } from "./tools.js?v=293";
-import { setupExplore, exploreGeoChanged } from "./explore.js?v=293";
+} from "./shared.js?v=294";
+import { setupTools, setupMenus, resetTools } from "./tools.js?v=294";
+import { setupExplore, exploreGeoChanged, exploreFx } from "./explore.js?v=294";
 
 // ======================================================================
 // Estado local. A névoa é a do próprio Owlbear. A extensão cria, só neste computador:
@@ -100,18 +100,17 @@ async function pumpFast() {
   finally { fastBusy = false; }
 }
 // Este computador, no modo Exploração: posição e mira novas (vêm da camada a cada quadro).
-let renderPose = null;        // onde o personagem estava no último redesenho
+let renderPose = null, fxSentSig = "";        // onde o personagem estava no último redesenho
 function setPose(id, pos, rel) {
   livePose = { id, x: pos.x, y: pos.y };
   liveAim.set(id, { rel, t: performance.now() });
-  const it = tokens.find((t) => t.id === id);
-  if (it) fastPose(id, pos, (it.rotation || 0) + rel);
+  // as luzes do personagem são postas no lugar pela própria camada do modo (no mesmo quadro do token)
   // andou bastante: redesenha, para o brilho pegar as paredes do lugar novo (senão a cor vazava pela parede)
   if (!renderPose || Math.hypot(pos.x - renderPose.x, pos.y - renderPose.y) > dpi * 1.5) { renderPose = { x: pos.x, y: pos.y }; request(); }
   aimPending = { id, rel: Math.round(rel * 10) / 10 };
   const now = Date.now();
-  if (now - aimSent >= 80) flushAim();
-  else if (!aimTimer) aimTimer = setTimeout(() => { aimTimer = null; flushAim(); }, 80 - (now - aimSent));
+  if (now - aimSent >= 50) flushAim();
+  else if (!aimTimer) aimTimer = setTimeout(() => { aimTimer = null; flushAim(); }, 50 - (now - aimSent));
 }
 // mira de outro jogador (só gira; a posição vem quando ele grava)
 function remoteAim(id, rel) {
@@ -406,7 +405,7 @@ async function render() {
     const deg = (rot * 180) / Math.PI;
     // personagem no modo Exploração: a extensão põe o brilho no lugar a cada quadro (solto do token)
     const att = explore?.id !== l.item;
-    fxAdd(l.item, { id, kind: l.cone ? "gf" : "gl", r: l.r, fpos: l.fpos, ext: l.ext });
+    fxAdd(l.item, { id, kind: l.cone ? "gf" : "gl", r: l.r, fpos: l.fpos, ext: l.ext, uni: att ? null : uni });
     wanted.set(id, {
       type: att ? "light" : "light-x",
       sval: JSON.stringify([R(l.r), l.cfg, l.cone, segs.map((q) => [R(q.ax), R(q.ay), R(q.bx), R(q.by)]), occV]),
@@ -699,11 +698,13 @@ async function render() {
   await applyLocal(wanted);
   aimFx = fxNext;
   // modo Exploração: põe as luzes do personagem na pose mais nova (pode ter andado durante o redesenho)
-  if (explore && livePose && livePose.id === explore.id) {
-    const it = tokens.find((t) => t.id === explore.id), lv = liveAim.get(explore.id);
-    if (it) fastPose(explore.id, livePose, (it.rotation || 0) + (lv ? lv.rel : 0));
-    renderPose = { x: livePose.x, y: livePose.y };
-  }
+  if (explore) {
+    // a camada do modo recebe a lista das luzes do personagem e as move a cada quadro
+    const list = aimFx.get(explore.id) || [];
+    const sig = JSON.stringify(list);
+    if (sig !== fxSentSig) { fxSentSig = sig; exploreFx(list, settings.coneTurn || 0); }
+    if (livePose && livePose.id === explore.id) renderPose = { x: livePose.x, y: livePose.y };
+  } else fxSentSig = "";
   // paredes/portas mudaram: a camada do modo Exploração atualiza a colisão
   const bsig = block.map((q) => `${R(q.ax)},${R(q.ay)},${R(q.bx)},${R(q.by)}`).join(";") + JSON.stringify([settings.collide, settings.walkSpeed, settings.coneTurn, settings.camEdge]);
   if (bsig !== lastBlockSig) { lastBlockSig = bsig; exploreGeoChanged(); }
