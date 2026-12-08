@@ -5,7 +5,8 @@
 import {
   OBR, EXPLORE_MSG, SRC_KEY, walkUnits, toPx,
   walkBlocked, walkStep, aimRotation, norm360, turnToward, edgePush, quantZ, flashOrigin,
-} from "./shared.js?v=301";
+} from "./shared.js?v=302";
+import { fogShapes } from "./fogpoly.js?v=302";
 
 const pad = document.getElementById("pad");
 const send = (d) => OBR.broadcast.sendMessage(EXPLORE_MSG, d, { destination: "LOCAL" }).catch(() => {});
@@ -46,6 +47,10 @@ function placeLights(P, face) {
       fast.set(f.id, (d) => { d.position = { x: o.x, y: o.y }; d.rotation = rot; });
     } else if (f.kind === "mask") {
       fast.set(f.id, (d) => { d.position = { x: P.x, y: P.y }; d.rotation = face; });
+    } else if (f.kind === "fog") {
+      // 3.0.2: névoa/escuro recalculados aqui (polígono de visão), no mesmo quadro do token
+      fogWant = { f, P: { x: P.x, y: P.y }, face };
+      pumpFog();
     }
   }
   if (fast.size) { lightWant = fast; pumpLights(); }
@@ -60,6 +65,21 @@ async function pumpLights() {
       await OBR.scene.local.updateItems([...w.keys()], (ds) => { for (const d of ds) w.get(d.id)?.(d); }, true);
     }
   } catch {} finally { lightBusy = false; }
+}
+let fogWant = null, fogBusy = false;
+async function pumpFog() {
+  if (fogBusy) return;
+  fogBusy = true;
+  try {
+    while (fogWant) {
+      const { f, P, face } = fogWant; fogWant = null;
+      const sh = fogShapes(f.spec, { x: P.x, y: P.y, face });
+      const ids = Object.entries(f.ids || {}).filter(([k]) => sh[k]);
+      if (!ids.length) continue;
+      const by = new Map(ids.map(([k, id]) => [id, sh[k]]));
+      await OBR.scene.local.updateItems([...by.keys()], (ds) => { for (const d of ds) d.commands = by.get(d.id); });
+    }
+  } catch (e) { console.warn("[Névoa] névoa ao vivo", e); } finally { fogBusy = false; }
 }
 async function pumpGlow() {
   if (glowBusy) return;

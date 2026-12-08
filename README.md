@@ -1,5 +1,11 @@
 # Névoa & Portas v3.0
 
+## Correções da v3.0.2 (sem travadas de verdade + desenhar névoa)
+- **Névoa calculada no processador:** em vez de um shader fazendo contas para cada pixel da tela (era isso que travava), a extensão calcula o polígono de visão de cada personagem (até onde as paredes deixam ver) e desenha a névoa e o escuro como formas simples. A placa de vídeo só pinta 3 formas. Arquivos novos: `fogpoly.js` e `polyclip.js` (união de polígonos, MIT). O `world.js` não é mais usado.
+- **Escuro com borda suave:** duas camadas (luz forte perto, luz fraca até o raio). O brilho colorido de cada luz continua por cima.
+- **Desenhar névoa voltou a funcionar:** enquanto o mestre está com a ferramenta Névoa, as formas ficam à vista; ao trocar de ferramenta elas viram paredes escondidas. O mestre vê as paredes como linhas laranja.
+- Modo Exploração: a névoa é refeita a cada quadro pela própria camada do modo.
+
 ## Correção da v3.0.1 (Chrome travando)
 - **Shader bem menor:** a checagem de paredes aparecia 9 vezes no programa da placa de vídeo (uma por personagem e por luz) e o Chrome travava e fechava. Agora é um laço, com a checagem uma vez só. O resultado na tela é o mesmo.
 - **Trava de segurança:** se o navegador fechar logo depois de ligar o efeito, na próxima vez aquele computador avisa e usa o motor clássico nesta versão (não fica travando sem parar).
